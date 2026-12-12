@@ -10,6 +10,7 @@
   let { game }: { game: HostGame } = $props()
   // svelte-ignore state_referenced_locally
   const ui = game.ui
+  const problems = $derived($ui.log.filter((l) => l.level !== 'info').length)
   const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
   let copied = $state(false)
   const players = $derived($ui.snap.players.filter((p) => p.role === 'player' && !p.pending))
@@ -256,8 +257,8 @@
   </div>
 
   {#if $ui.log.length}
-    <details class="panel">
-      <summary>Event log ({$ui.log.length})</summary>
+    <details class="panel" open={problems > 0}>
+      <summary>Event log ({$ui.log.length}){problems ? ` ⚠${problems}` : ''}</summary>
       {#each [...$ui.log].reverse().slice(0, 30) as l}
         <div style="font-size:.85rem;color:{l.level === 'error' ? 'var(--red)' : l.level === 'warn' ? 'var(--yellow)' : 'var(--muted)'}">
           {hhmm(l.at)}

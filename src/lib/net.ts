@@ -3,7 +3,7 @@ import type { ClientMsg, HostMsg } from './types'
 import { isValidClientMsg, isValidHostMsg } from './validate'
 import { verifyHost, type Identity } from './identity'
 
-const PREFIX = 'tpp-'
+const PREFIX = 'timeline-photo-party-'
 
 /** Free public relays (Google STUN, PeerJS' community TURN). The same defaults PeerJS ships with. */
 export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
