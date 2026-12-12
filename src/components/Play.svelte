@@ -187,8 +187,8 @@
           </div>
         {/if}
         <div>
-          <label for="pw">Room password (only if the host set one)</label>
-          <input id="pw" bind:value={password} placeholder="optional" autocomplete="off" />
+          <label for="pw">Room password (shown on the host screen)</label>
+          <input id="pw" bind:value={password} inputmode="numeric" autocomplete="off" />
         </div>
       </div>
       <button class="pink big" disabled={!name.trim() || selfieBusy}>{role === 'player' && taken === 0 ? 'Join without selfies' : 'Join'}</button>
