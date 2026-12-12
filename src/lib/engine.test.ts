@@ -510,3 +510,19 @@ describe('timeline mode', () => {
     expect(e.mapGuesses.size).toBe(0)
   })
 })
+
+describe('reset', () => {
+  it('goes back to the lobby with the same players and no cards', async () => {
+    const e = setup(2, many(12))
+    await begin(e)
+    e.endNow()
+    expect(e.phase).toBe('finished')
+    e.reset()
+    expect(e.phase).toBe('lobby')
+    expect(e.locked).toBe(false)
+    expect(e.players).toHaveLength(2)
+    expect(e.players.every((p) => p.cards.length === 0)).toBe(true)
+    e.addToDeck(many(12))
+    expect(e.start()).toBe(true)
+  })
+})

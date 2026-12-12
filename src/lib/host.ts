@@ -133,6 +133,8 @@ export class HostGame {
   private statsTimer: ReturnType<typeof setTimeout> | null = null
   private library: LibItem[] = []
   private abortIndex = false
+  /** photos used in earlier rounds of this lobby: a new round prefers others */
+  private played = new Set<string>()
   private scan: Promise<void> = Promise.resolve()
   private prepStop: (() => void) | null = null
   /** phone photos waiting for their analysis, by meta id */
@@ -844,10 +846,11 @@ export class HostGame {
     const allow = e.settings.allowFileDates
     const needGps = e.rules.needsGps
     type Pick = { lib?: LibItem; meta?: MetaPhoto; date: number | null; gps: LatLon | null }
-    const pool: Pick[] = [
-      ...this.library.filter((it) => dateOf(it, allow) != null && (!needGps || it.gps)).map((it) => ({ lib: it, date: dateOf(it, allow), gps: it.gps })),
-      ...this.metas.filter((m) => e.player(m.ownerId) && (!needGps || m.gps)).map((m) => ({ meta: m, date: m.date, gps: m.gps ?? null })),
+    const all: (Pick & { id: string })[] = [
+      ...this.library.flatMap((it, i) => (dateOf(it, allow) != null && (!needGps || it.gps) ? [{ id: `lib-${i}`, lib: it, date: dateOf(it, allow), gps: it.gps }] : [])),
+      ...this.metas.filter((m) => e.player(m.ownerId) && (!needGps || m.gps)).map((m) => ({ id: m.id, meta: m, date: m.date, gps: m.gps ?? null })),
     ]
+    const pool = this.unplayed(all, e.settings.deckSize)
     const picked = spreadSample(pool, e.settings.deckSize * SUBSET_FACTOR)
     const libTodo = picked.flatMap((x) => (x.lib && !x.lib.a ? [x.lib] : []))
     const phoneTodo = picked.flatMap((x) => (x.meta && !(faces ? this.facesDone.has(x.meta.id) : detailed(x.meta)) ? [x.meta] : []))
@@ -949,6 +952,18 @@ export class HostGame {
     void next()
   }
 
+  /** Photos not used in an earlier round; all of them when too few are left for a full deck. */
+  private unplayed<T extends { id: string }>(items: T[], need: number): T[] {
+    const fresh = items.filter((x) => !this.played.has(x.id))
+    return fresh.length >= need ? fresh : items
+  }
+
+  /** Back to the lobby with the same players; the next Start picks other photos. */
+  playAgain() {
+    this.engine.reset()
+    this.sync()
+  }
+
   // ---- starting ---------------------------------------------------------------------------
   async startGame(): Promise<boolean> {
     // pressed again while the folder photos are being analysed: go with what is ready
@@ -1011,12 +1026,13 @@ export class HostGame {
         return this.fail(`None of the ${totalFound} photos has a location (GPS). Switch to timeline mode or use photos with location tags.`)
       if (!cands.length) return this.fail('No photos yet. Load a photo folder or let players share photos.')
       const count = e.settings.deckSize
-      const chosen = selectPhotos(cands, {
+      const chosen = selectPhotos(this.unplayed(cands, count), {
         count,
         people: seated.map((p) => p.id),
         minPixels: 100_000,
       })
       const deck = chosen.map((c) => makers.get(c.id)!())
+      for (const c of chosen) this.played.add(c.id)
       e.deck = []
       e.addToDeck(deck)
       this.log(

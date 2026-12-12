@@ -518,6 +518,26 @@ export class Engine {
     this.changed()
   }
 
+  /** Host: back to the lobby with the same players, ready for another round. */
+  reset() {
+    if (this.phase !== 'finished') return
+    this.clearTimer()
+    for (const p of this.players) {
+      p.cards = []
+      p.tokens = this.settings.tokens
+    }
+    this.deck = []
+    this.current = null
+    this.history.clear()
+    this.winnerIds = []
+    this.reveal = null
+    this.notice = null
+    this.activeId = null
+    this.locked = false
+    this.phase = 'lobby'
+    this.changed()
+  }
+
   private startLightning(ids: string[]) {
     this.lightningContenders = ids
     this.lightningGuesses.clear()
