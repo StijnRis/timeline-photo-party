@@ -1,6 +1,7 @@
 <script lang="ts">
   import { describeNetError, joinLink } from '../lib/net'
   import type { HostGame, HostUpload } from '../lib/host'
+  import { onMount } from 'svelte'
   import { fmtMonth, fmtSecs, secsLeft } from '../lib/format'
   import { fmtSpan } from '../lib/stats'
   import Qr from './Qr.svelte'
@@ -20,6 +21,22 @@
   const nameOf = (id: string) => (id === 'library' ? '📁 Folder' : ($ui.snap.players.find((p) => p.id === id)?.name ?? '?'))
   const sources = $derived(Object.entries(st.bySource).sort((a, b) => b[1].count - a[1].count))
   const prep = $derived($ui.prep)
+  let now = $state(Date.now())
+  onMount(() => {
+    const t = setInterval(() => (now = Date.now()), 1000)
+    return () => clearInterval(t)
+  })
+  /** who is doing the work: each phone and this screen, with their own speed */
+  const prepWorkers = $derived(
+    prep
+      ? Object.entries(prep.workers).map(([id, w]) => {
+          const sec = Math.max(1, (now - prep.startedAt) / 1000)
+          const rate = w.done / sec
+          return { id, name: id === 'library' ? '📁 Folder (this screen)' : nameOf(id), ...w, rate, left: w.done >= 3 && rate > 0 ? (w.total - w.done) / rate : null, working: w.done < w.total }
+        })
+      : [],
+  )
+  const prepRate = $derived(prep && prep.done ? prep.done / Math.max(1, (now - prep.startedAt) / 1000) : 0)
   const prepEta = $derived.by(() => {
     if (!prep || prep.done < 3) return ''
     const sec = Math.round((((Date.now() - prep.startedAt) / prep.done) * (prep.total - prep.done)) / 1000)
@@ -265,6 +282,20 @@
     </div>
     <div class="bar" style="width:min(90vw,520px)"><i style="width:{(prep.done / Math.max(1, prep.total)) * 100}%"></i></div>
     <div class="muted">Looking through {prep.done}/{prep.total} photos picked from across the years and places {prepEta}</div>
+    {#if prepWorkers.length}
+      <div class="col workers">
+        <div class="muted">{prepRate.toFixed(1)} photos/s in total</div>
+        {#each prepWorkers as w (w.id)}
+          <div class="col" style="gap:.2rem">
+            <div class="row" style="justify-content:space-between">
+              <span><b>{w.name}</b> {#if w.working}<span class="tag ok">working</span>{:else}<span class="tag">done</span>{/if}</span>
+              <span>{w.done}/{w.total} · {w.rate.toFixed(1)} photos/s · {w.working ? (w.left == null ? 'estimating…' : `~${fmtSecs(w.left)} left`) : 'finished'}</span>
+            </div>
+            <div class="bar"><i style="width:{(w.done / Math.max(1, w.total)) * 100}%"></i></div>
+          </div>
+        {/each}
+      </div>
+    {/if}
     <button class="pink big" onclick={() => game.startGame()}>▶ Start now with the photos that are ready</button>
   </div>
 {/if}
@@ -280,6 +311,12 @@
     gap: 1rem;
     padding: 1rem;
     text-align: center;
+  }
+  .workers {
+    width: min(90vw, 520px);
+    gap: 0.6rem;
+    font-size: 0.85rem;
+    text-align: left;
   }
   .slide {
     width: min(90vw, 520px);

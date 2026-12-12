@@ -32,6 +32,8 @@ export interface PrepState {
   done: number
   total: number
   startedAt: number
+  /** progress per worker: a player id (their phone) or 'library' (this screen, for the folder) */
+  workers: Record<string, { done: number; total: number }>
 }
 
 /** What a phone reported about its quick scan, plus what the host measured on its side. */
@@ -136,7 +138,7 @@ export class HostGame {
   /** phone photos waiting for their analysis, by meta id */
   private pendingScan = new Map<string, MetaPhoto>()
   private facesDone = new Set<string>()
-  private onScanned: (() => void) | null = null
+  private onScanned: ((ownerId: string) => void) | null = null
   private slideTimer: ReturnType<typeof setInterval> | null = null
   private raf: ReturnType<typeof setTimeout> | null = null
   private wake: { release(): Promise<void> } | null = null
@@ -850,7 +852,10 @@ export class HostGame {
     const libTodo = picked.flatMap((x) => (x.lib && !x.lib.a ? [x.lib] : []))
     const phoneTodo = picked.flatMap((x) => (x.meta && !(faces ? this.facesDone.has(x.meta.id) : detailed(x.meta)) ? [x.meta] : []))
     if (!libTodo.length && !phoneTodo.length) return
-    const prep: PrepState = { done: 0, total: libTodo.length + phoneTodo.length, startedAt: Date.now() }
+    const workers: PrepState['workers'] = {}
+    if (libTodo.length) workers.library = { done: 0, total: libTodo.length }
+    for (const m of phoneTodo) (workers[m.ownerId] ??= { done: 0, total: 0 }).total++
+    const prep: PrepState = { done: 0, total: libTodo.length + phoneTodo.length, startedAt: Date.now(), workers }
     let stopped = false
     const stop = new Promise<void>((resolve) => {
       this.prepStop = () => {
@@ -872,14 +877,16 @@ export class HostGame {
           /* unreadable photo: skip it */
         }
         prep.done++
+        workers.library.done++
         this.patch({ prep: { ...prep } })
       }
     }
     // the phones analyse their picked photos themselves; every answer counts as one step
     const phones = new Promise<void>((resolve) => {
       if (!phoneTodo.length) return resolve()
-      this.onScanned = () => {
+      this.onScanned = (ownerId) => {
         prep.done++
+        if (workers[ownerId]) workers[ownerId].done++
         this.patch({ prep: { ...prep } })
         if (!this.pendingScan.size) resolve()
       }
@@ -903,8 +910,10 @@ export class HostGame {
 
   /** A phone answered a scan request (details arrived, or it no longer has the photo). */
   private scanned(key: string) {
-    if (!this.pendingScan.delete(key)) return
-    this.onScanned?.()
+    const m = this.pendingScan.get(key)
+    if (!m) return
+    this.pendingScan.delete(key)
+    this.onScanned?.(m.ownerId)
   }
 
   private endPrep() {
