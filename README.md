@@ -81,7 +81,7 @@ WebRTC works on most home networks. If phones cannot reach the host (guest Wi-Fi
 
 ## Crash recovery
 
-The presenter saves the room (code, host key, players, photo metadata, deck and cards) in the browser's IndexedDB. After a reload, a crash or a sleeping laptop, `#/host` offers **Continue this game**. Phones rejoin by themselves with the token they stored (and the home screen offers *Back to room* after a closed tab). Photos that live on phones are fetched again when played; photos from a loaded folder can't be reopened, so load the folder again (their previews on the timelines are kept). A saved game expires after 12 hours.
+The presenter saves the room (code, host key, players, photo metadata, deck and cards) in the browser's IndexedDB. After a reload, a crash or a sleeping laptop, the page continues by itself: the room is in the address (`#/host/<code>`, phones use `#/join/<code>`), so a refresh lands in the same room. Phones rejoin by themselves with the token they stored (and the home screen offers *Back to room* after a closed tab). A phone also keeps the photos the host picked, so a refreshed phone can still hand them over; photos it shared but that were not picked yet must be chosen again. Photos that live on phones are fetched again when played; photos from a loaded folder can't be reopened, so load the folder again (their previews on the timelines are kept). A saved game expires after 12 hours.
 
 ## Install and offline
 

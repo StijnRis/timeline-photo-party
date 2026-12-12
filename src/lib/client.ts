@@ -1,6 +1,7 @@
 import { writable, get, type Writable } from 'svelte/store'
 import { ClientNet, type ClientTransport } from './net'
 import { BUILD } from './version'
+import { clearPhonePhotos } from './persist'
 import type { ClientMsg, HostMsg, Role, Snapshot } from './types'
 
 export type Stage = 'connecting' | 'joining' | 'pending' | 'joined' | 'denied' | 'kicked' | 'version'
@@ -114,6 +115,7 @@ export class ClientGame {
   private forget() {
     localStorage.removeItem(this.tokenKey)
     forgetRoom(this.code)
+    void clearPhonePhotos(this.code)
   }
 
   private saveInfo(i: JoinInfo) {
@@ -189,7 +191,10 @@ export class ClientGame {
         this.net.destroy()
         break
       case 'snap':
-        if (m.snap.phase === 'finished') forgetRoom(this.code)
+        if (m.snap.phase === 'finished') {
+          forgetRoom(this.code)
+          void clearPhonePhotos(this.code)
+        }
         this.patch({ snap: m.snap, at: performance.now() })
         break
       case 'meta-ack':

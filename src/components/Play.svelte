@@ -56,6 +56,7 @@
     }
     game.onWant = (id) => lib.provide(game, id)
     game.onScan = (ids, faces) => void lib.scan(game, ids, faces)
+    void lib.restore(code)
     game.start()
     // keep the phone awake while playing: a sleeping phone drops the connection
     let wake: { release(): Promise<void> } | null = null

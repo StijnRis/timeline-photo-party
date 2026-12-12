@@ -1,5 +1,5 @@
 import { del, delMany, get, getMany, keys, set, setMany } from 'idb-keyval'
-import type { CardPub, Role, Settings } from './types'
+import type { CardPub, MetaItem, Role, Settings } from './types'
 
 /**
  * Host-side crash recovery. A reload, a crash or a sleeping laptop would otherwise end the party:
@@ -102,3 +102,28 @@ export const loadMetas = (ids: string[]) =>
 /** Thumbnails of folder photos that already sit on a timeline (the folder itself cannot be reopened after a reload). */
 export const saveThumb = (id: string, blob: Blob) => safe(() => set(THUMB_PREFIX + id, blob), undefined)
 export const loadThumb = (id: string) => safe(() => get<Blob>(THUMB_PREFIX + id), undefined)
+
+/**
+ * Phone side: the photos the host picked (file + light metadata) are kept per room, so a refreshed
+ * phone can still analyse them and hand them over when they are played.
+ */
+const phoneKey = (code: string, id: string) => `tpp-phone-${code}-${id}`
+
+export interface SavedPhonePhoto {
+  file: File
+  meta: MetaItem
+}
+
+export const savePhonePhoto = (code: string, id: string, p: SavedPhonePhoto) => safe(() => set(phoneKey(code, id), p), undefined)
+
+export const loadPhonePhotos = (code: string) =>
+  safe(async () => {
+    const mine = (await keys()).filter((k): k is string => typeof k === 'string' && k.startsWith(`tpp-phone-${code}-`))
+    return (await getMany<SavedPhonePhoto>(mine)).filter((p): p is SavedPhonePhoto => !!p)
+  }, [] as SavedPhonePhoto[])
+
+export const clearPhonePhotos = (code: string) =>
+  safe(async () => {
+    const mine = (await keys()).filter((k): k is string => typeof k === 'string' && k.startsWith(`tpp-phone-${code}-`))
+    if (mine.length) await delMany(mine)
+  }, undefined)

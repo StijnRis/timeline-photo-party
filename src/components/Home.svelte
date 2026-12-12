@@ -1,7 +1,18 @@
 <script lang="ts">
   import { normalizeCode } from '../lib/format'
   import { lastRoom } from '../lib/client'
+  import { HostGame } from '../lib/host'
+  import { loadSession } from '../lib/persist'
   const back = lastRoom()
+  let hosting = $state('')
+  void loadSession().then((s) => (hosting = s?.code ?? ''))
+
+  /** hosting again from the home screen always starts a new room; going back to the old one is the link above */
+  async function host(e: Event) {
+    e.preventDefault()
+    await HostGame.discardSaved()
+    location.hash = '#/host'
+  }
   let code = $state('')
   function join(e: Event) {
     e.preventDefault()
@@ -28,13 +39,19 @@
     </a>
   {/if}
 
+  {#if hosting}
+    <a class="btn pink big center" href="#/host/{hosting}" style="text-decoration:none">
+      ↩️ Back to your hosted room <span class="code">{hosting}</span>
+    </a>
+  {/if}
+
   <form class="panel col" onsubmit={join}>
     <label for="code">Join a game with a room code or pasted link</label>
     <input id="code" bind:value={code} placeholder="a1b2c3d4e5" autocomplete="off" autocapitalize="none" class="code center" style="font-size:1.6rem" />
     <button class="pink big" disabled={code.trim().length < 4}>Join</button>
   </form>
 
-  <a class="btn ghost center" href="#/host" style="text-decoration:none;color:var(--text);border:2px solid var(--line);background:transparent">
+  <a class="btn ghost center" href="#/host" onclick={host} style="text-decoration:none;color:var(--text);border:2px solid var(--line);background:transparent">
     🖥️ Host a game on this screen
   </a>
 

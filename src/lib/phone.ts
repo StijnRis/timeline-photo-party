@@ -3,6 +3,7 @@ import type { ClientGame } from './client'
 import { analyzeFile, IMAGE_RE, readMeta, resizeToJpeg } from './analyze'
 import { loadHuman } from './faces'
 import type { MetaItem } from './types'
+import { loadPhonePhotos, savePhonePhoto } from './persist'
 
 const SCAN_WORKERS = 8
 
@@ -68,6 +69,17 @@ export class PhoneLibrary {
   private set(p: Partial<PhoneState>) {
     this.cur = { ...this.cur, ...p }
     this.state.set(this.cur)
+  }
+
+  /** after a refresh: take back the photos that were picked for the game before */
+  async restore(code: string) {
+    for (const p of await loadPhonePhotos(code)) {
+      if (this.files.has(p.meta.id)) continue
+      this.files.set(p.meta.id, p.file)
+      this.metas.set(p.meta.id, p.meta)
+      this.gpsById.set(p.meta.id, p.meta.gps)
+    }
+    this.set({ stored: this.metas.size })
   }
 
   /** the host confirmed these ids */
@@ -202,6 +214,7 @@ export class PhoneLibrary {
         game.send({ t: 'photo-missing', id })
         continue
       }
+      void savePhonePhoto(game.code, id, { file, meta: light })
       try {
         const a = await analyzeFile(file, { faces: ready, allowFileDate: false })
         const thumb = await (await resizeToJpeg(file, 256, 0.6)).arrayBuffer()
