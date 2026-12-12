@@ -198,7 +198,9 @@ async function main() {
     await host.page.waitForSelector('text=Room open', { timeout: 30000 })
     const code = (await host.page.locator('.code').first().textContent()).trim()
     console.log('room', code)
-    check(/^[A-Z2-9]{6}$/.test(code), 'room code is 6 unambiguous characters')
+    const pw = (await host.page.locator('.code').nth(1).textContent()).trim()
+    check(/^\d{4}$/.test(pw), 'room password is 4 digits')
+    check(/^\d{10}$/.test(code), 'room code is 10 digits')
 
     // ---- phones: join with 3 selfies --------------------------------------------------------------
     const phones = []
@@ -207,6 +209,7 @@ async function main() {
       await ph.page.goto(`${BASE}#/join/${code}`)
       await ph.page.waitForSelector('#nm', { timeout: 40000 })
       await ph.page.fill('#nm', n)
+      await ph.page.fill('#pw', pw)
       const joinBtn = ph.page.locator('button.pink.big')
       check(await joinBtn.isDisabled(), `${n}: cannot join before taking 3 selfies`)
       const selfies = files(pi === 0 ? 'selfies-anna' : 'selfies-none')
@@ -228,6 +231,7 @@ async function main() {
     const eve = await mk('Eve', { width: 390, height: 844 })
     await eve.page.goto(`${BASE}#/join/${code}`)
     await eve.page.fill('#nm', 'Eve')
+    await eve.page.fill('#pw', pw)
     await eve.page.check('input[value=audience]')
     await eve.page.click('button.pink.big')
 
@@ -367,10 +371,12 @@ async function main() {
   await host2.page.goto(`${BASE}#/host`)
   await host2.page.waitForSelector('text=Room open', { timeout: 30000 })
   const code2 = (await host2.page.locator('.code').first().textContent()).trim()
+  const pw2 = (await host2.page.locator('.code').nth(1).textContent()).trim()
   await host2.page.click('text=Show').catch(() => {})
   const solo = await mk('Solo', { width: 390, height: 844 })
   await solo.page.goto(`${BASE}#/join/${code2}`)
   await solo.page.fill('#nm', 'Solo')
+  await solo.page.fill('#pw', pw2)
   const sf = files('selfies-none')
   for (let i = 0; i < 3; i++) {
     await solo.page.locator('label.selfie input[type=file]').nth(i).setInputFiles(sf[i])

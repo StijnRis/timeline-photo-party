@@ -123,7 +123,7 @@
           value={s.password}
           oninput={(e) => game.setSettings({ password: (e.target as HTMLInputElement).value })}
           placeholder="none"
-        /><small>Optional extra lock.</small>
+        /><small>Random 4 digits by default. Players need it to join.</small>
       </div>
     </div>
   </fieldset>

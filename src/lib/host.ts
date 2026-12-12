@@ -5,7 +5,7 @@ import { createIdentity, identityFromPair, type Identity } from './identity'
 import { cachedAnalysis, IMAGE_RE, readMeta, resizeToJpeg, type Analysis } from './analyze'
 import { loadHuman, similarity } from './faces'
 import { matchPeople, selectPhotos, spreadSample, type Candidate } from './selection'
-import { randomId, randomRoomCode } from './format'
+import { randomDigits, randomId, randomRoomCode } from './format'
 import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
 import { computeStats, type PhotoStats } from './stats'
 import { clearSession, deleteMetas, loadMetas, loadThumb, saveMetas, saveSession, saveThumb, type SavedMeta, type SavedSession } from './persist'
@@ -128,7 +128,7 @@ export class HostGame {
   ) {
     this.net = net
     this.engine = new Engine(code)
-    this.engine.settings = { ...DEFAULT_SETTINGS }
+    this.engine.settings = { ...DEFAULT_SETTINGS, password: randomDigits(4) }
     this.ui = writable<HostUi>({
       net: 'connecting',
       netDetail: '',

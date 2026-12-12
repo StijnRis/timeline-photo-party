@@ -61,6 +61,7 @@
     <div class="col grow">
       <div class="muted">Scan the code, or go to this page and enter the room code (scanning also verifies this screen)</div>
       <div class="code" style="font-size:3.2rem">{game.code}</div>
+      {#if $ui.snap.settings.password}<div class="muted">Password: <b class="code">{$ui.snap.settings.password}</b></div>{/if}
       <div class="row">
         <button class="ghost small" onclick={copy}>{copied ? '✓ Copied' : 'Copy join link'}</button>
         <span class="muted" style="font-size:.8rem;word-break:break-all">{joinUrl}</span>
