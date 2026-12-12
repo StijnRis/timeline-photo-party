@@ -9,7 +9,7 @@ export default ts.config(
   ...ts.configs.recommended,
   ...svelte.configs['flat/recommended'],
   {
-    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    languageOptions: { globals: { ...globals.browser, ...globals.node, __BUILD_TIME__: 'readonly' } },
     rules: {
       // the code base passes browser objects without types in a few places on purpose (Human, wake lock)
       '@typescript-eslint/no-explicit-any': 'off',

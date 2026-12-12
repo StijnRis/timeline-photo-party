@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { ClientGame } from '../lib/client'
   import { describeNetError } from '../lib/net'
+  import { BUILD, versionFull } from '../lib/version'
   import { PhoneLibrary } from '../lib/phone'
   import type { Role } from '../lib/types'
   import { avatarFrom, imageEmbeddings } from '../lib/analyze'
@@ -147,6 +148,15 @@
       {/if}
       <a href="#/">Back</a>
     </div>
+  {:else if $ui.stage === 'version'}
+    <div class="center col" style="margin:auto">
+      <div style="font-size:3rem">🔄</div>
+      <h2>Different version</h2>
+      <div>This phone: <b>{versionFull(BUILD)}</b></div>
+      <div>Host screen: <b>{versionFull($ui.hostBuild)}</b></div>
+      <p class="muted">Only the same version can play together. Refresh this page{$ui.hostBuild < BUILD ? ', and refresh the host screen too' : ''}.</p>
+      <button onclick={() => location.reload()}>Refresh</button>
+    </div>
   {:else if $ui.stage === 'denied' || $ui.stage === 'kicked'}
     <div class="center col" style="margin:auto">
       <div style="font-size:3rem">🚫</div>
@@ -188,8 +198,8 @@
       <div class="panel col">
         <b>Add up to 3 selfies <span class="muted" style="font-weight:400">(optional)</span></b>
         <div class="muted" style="font-size:.85rem">
-          We use them to recognise you in photos, so you can get photos you’re in (or never get them). You can join with 0, 1, 2 or 3 selfies; three
-          different ones make it much more reliable.
+          We use them to recognise you in photos, so you can get photos you’re in (or never get them). You can join with 0, 1, 2 or 3 selfies; three different
+          ones make it much more reliable.
         </div>
         <div class="row" style="gap:.6rem;flex-wrap:nowrap">
           {#each selfies as s, i}

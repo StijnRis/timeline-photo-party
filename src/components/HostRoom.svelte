@@ -3,6 +3,7 @@
   import type { HostGame } from '../lib/host'
   import HostLobby from './HostLobby.svelte'
   import HostStage from './HostStage.svelte'
+  import { BUILD, versionFull } from '../lib/version'
 
   let { game }: { game: HostGame } = $props()
   // svelte-ignore state_referenced_locally
@@ -42,3 +43,32 @@
 {:else}
   <HostStage {game} />
 {/if}
+
+{#if $ui.versionClash !== null}
+  <div class="overlay">
+    <div class="panel col center" style="max-width:30rem;border-color:var(--yellow)">
+      <h2>⚠️ A phone runs a different version</h2>
+      <div>This screen: <b>{versionFull(BUILD)}</b></div>
+      <div>The phone: <b>{$ui.versionClash ? versionFull($ui.versionClash) : 'an older version'}</b></div>
+      <div class="muted">
+        Only the same version can play together. Refresh the phone's page{$ui.versionClash > BUILD ? ' and this host screen' : ''}, then join again.
+      </div>
+      <div class="row" style="justify-content:center">
+        <button onclick={() => location.reload()}>Refresh this screen</button>
+        <button class="ghost" onclick={() => game.dismissVersionClash()}>Dismiss</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: rgb(0 0 0 / 0.7);
+  }
+</style>

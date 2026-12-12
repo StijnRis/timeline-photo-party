@@ -9,6 +9,7 @@ import { randomDigits, randomId, randomRoomCode } from './format'
 import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
 import { computeStats, type PhotoStats } from './stats'
 import { clearSession, deleteMetas, loadMetas, loadThumb, saveMetas, saveSession, saveThumb, type SavedMeta, type SavedSession } from './persist'
+import { BUILD, versionLabel } from './version'
 import { DEFAULT_SETTINGS, type ClientMsg, type LatLon, type MetaItem, type Settings, type Snapshot } from './types'
 
 export interface Reaction {
@@ -49,6 +50,8 @@ export interface HostUi {
   libraryCount: number
   playerPhotos: number
   error: string | null
+  /** a phone with a different build tried to join (its build), shown as a popup until dismissed */
+  versionClash: number | null
   starting: boolean
   facesReady: boolean | null
   stats: PhotoStats
@@ -135,6 +138,7 @@ export class HostGame {
       snap: this.engine.snapshot(),
       at: performance.now(),
       avatars: {},
+      versionClash: null,
       urls: {},
       currentUrl: null,
       reactions: [],
@@ -372,6 +376,10 @@ export class HostGame {
     this.sync()
   }
 
+  dismissVersionClash() {
+    this.patch({ versionClash: null })
+  }
+
   approve(id: string, ok: boolean) {
     const p = this.engine.player(id)
     if (!p) return
@@ -489,6 +497,13 @@ export class HostGame {
 
   private onHello(conn: Conn, msg: Extract<ClientMsg, { t: 'hello' }>) {
     this.net.markHello(conn)
+    if (msg.build !== BUILD) {
+      conn.send({ t: 'version', build: BUILD })
+      setTimeout(() => conn.close(), 300)
+      this.patch({ versionClash: msg.build ?? 0 })
+      this.log('warn', `${msg.name || 'A phone'} runs a different version (${msg.build ? versionLabel(msg.build) : 'older'}), refresh it`)
+      return
+    }
     const e = this.engine
     const existing = msg.token ? e.playerByToken(msg.token) : undefined
     if (existing) {
