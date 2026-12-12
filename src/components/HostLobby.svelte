@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { joinLink } from '../lib/net'
   import type { HostGame } from '../lib/host'
   import type { PhotoMode } from '../lib/types'
   import Qr from './Qr.svelte'
@@ -6,7 +7,7 @@
   let { game }: { game: HostGame } = $props()
   const ui = game.ui
   const s = $derived($ui.snap.settings)
-  const joinUrl = $derived(`${location.origin}${location.pathname}#/join/${game.code}`)
+  const joinUrl = joinLink(game.code)
   let showSettings = $state(false)
   let copied = $state(false)
   const players = $derived($ui.snap.players.filter((p) => p.role === 'player'))

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { joinLink } from '../lib/net'
   import type { HostGame } from '../lib/host'
   import { fmtDate, fmtTime } from '../lib/format'
   import Timeline from './Timeline.svelte'
@@ -13,7 +14,7 @@
   const name = (id: string | null | undefined) => (id ? (byId.get(id)?.name ?? '?') : '')
   const seated = $derived(snap.players.filter((p) => p.role === 'player' && !p.pending))
   const active = $derived(snap.turn ? byId.get(snap.turn.activeId) : undefined)
-  const joinUrl = `${location.origin}${location.pathname}#/join/${game.code}`
+  const joinUrl = joinLink(game.code)
   let showQr = $state(false)
   let confirmEnd = $state(false)
 

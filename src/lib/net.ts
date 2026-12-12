@@ -2,6 +2,27 @@ import { Peer, type DataConnection } from 'peerjs'
 import type { ClientMsg, HostMsg } from './types'
 
 const PREFIX = 'tpp-'
+
+/**
+ * Optional custom signalling server: `?signal=host:port` (or `host:port/path`).
+ * Default is PeerJS' free public cloud server. Only used to find each other,
+ * photos never pass through it.
+ */
+export function peerOptions(): Record<string, unknown> {
+  const raw = new URLSearchParams(location.search).get('signal')
+  const base = { debug: 0 }
+  if (!raw) return base
+  const m = /^([^:/]+)(?::(\d+))?(\/.*)?$/.exec(raw)
+  if (!m) return base
+  const local = /^(localhost|127\.|192\.168\.|10\.)/.test(m[1])
+  return { ...base, host: m[1], port: m[2] ? Number(m[2]) : local ? 80 : 443, path: m[3] ?? '/', secure: !local }
+}
+
+/** Join URL for a room, preserving a custom signalling server. */
+export function joinLink(code: string): string {
+  const q = new URLSearchParams(location.search).get('signal')
+  return `${location.origin}${location.pathname}${q ? `?signal=${encodeURIComponent(q)}` : ''}#/join/${code}`
+}
 export const hostPeerId = (code: string) => PREFIX + code.toLowerCase()
 
 export interface Conn {
@@ -24,7 +45,7 @@ export class HostNet {
   open(code: string): Promise<void> {
     return new Promise((resolve, reject) => {
       this.onStatus('connecting')
-      const peer = new Peer(hostPeerId(code), { debug: 0 })
+      const peer = new Peer(hostPeerId(code), peerOptions())
       this.peer = peer
       peer.on('open', () => {
         this.onStatus('ready')
@@ -145,7 +166,7 @@ export class ClientNet {
       dc.on('error', lost)
     }
     if (!this.peer || this.peer.destroyed) {
-      const peer = new Peer({ debug: 0 })
+      const peer = new Peer(peerOptions())
       this.peer = peer
       peer.on('open', () => run(peer))
       peer.on('error', (e) => {
