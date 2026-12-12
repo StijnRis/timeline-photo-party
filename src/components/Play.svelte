@@ -55,7 +55,7 @@
       lib.resend(game)
     }
     game.onWant = (id) => lib.provide(game, id)
-    game.onScanFaces = (ids) => void lib.scanFaces(game, ids)
+    game.onScan = (ids, faces) => void lib.scan(game, ids, faces)
     game.start()
     // keep the phone awake while playing: a sleeping phone drops the connection
     let wake: { release(): Promise<void> } | null = null

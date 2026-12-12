@@ -137,7 +137,6 @@
     <div class="tiles">
       <div class="tile"><b>{st.total}</b><span>photos shared</span></div>
       <div class="tile"><b>{st.dated}</b><span>with a date</span></div>
-      <div class="tile"><b>{st.withFaces}</b><span>with faces</span></div>
       <div class="tile"><b>{st.withLocation}</b><span>with a location</span></div>
       <div class="tile"><b>{st.minDate != null && st.maxDate != null ? fmtSpan(st.minDate, st.maxDate) : '–'}</b><span>time span</span></div>
     </div>
@@ -169,14 +168,13 @@
 
     {#if sources.length}
       <table>
-        <thead><tr><th>From</th><th>Photos</th><th>Dated</th><th>Faces</th><th>Span</th></tr></thead>
+        <thead><tr><th>From</th><th>Photos</th><th>Dated</th><th>Span</th></tr></thead>
         <tbody>
           {#each sources as [id, v]}
             <tr>
               <td>{nameOf(id)}</td>
               <td>{v.count}</td>
               <td>{v.dated}</td>
-              <td>{v.faces}</td>
               <td>{v.minDate != null && v.maxDate != null ? `${fmtMonth(v.minDate)} → ${fmtMonth(v.maxDate)}` : '–'}</td>
             </tr>
           {/each}

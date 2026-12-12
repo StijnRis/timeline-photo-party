@@ -76,6 +76,9 @@ interface LibItem {
   a?: Analysis
 }
 
+/** a phone photo whose details (hash, preview, faces) arrived; before that only date and place are known */
+const detailed = (m: SavedMeta) => m.thumb.size > 0
+
 const dateOf = (it: LibItem, allowFileDates: boolean): number | null => it.exifDate ?? (allowFileDates && it.file.lastModified ? it.file.lastModified : null)
 
 const MAX_PLAYERS = 12
@@ -116,10 +119,10 @@ export class HostGame {
   private abortIndex = false
   private scan: Promise<void> = Promise.resolve()
   private prepStop: (() => void) | null = null
-  /** phone photos waiting for their face scan, by meta id */
-  private pendingFaces = new Map<string, MetaPhoto>()
+  /** phone photos waiting for their analysis, by meta id */
+  private pendingScan = new Map<string, MetaPhoto>()
   private facesDone = new Set<string>()
-  private onFacesScanned: (() => void) | null = null
+  private onScanned: (() => void) | null = null
   private slideTimer: ReturnType<typeof setInterval> | null = null
   private raf: ReturnType<typeof setTimeout> | null = null
   private wake: { release(): Promise<void> } | null = null
@@ -463,13 +466,11 @@ export class HostGame {
       case 'meta':
         this.onMeta(player.id, msg.items)
         break
-      case 'face-data':
-        this.onFaceData(player.id, msg.items)
-        break
       case 'photo-data':
         this.onPhotoData(player.id, msg.id, msg.data)
         break
       case 'photo-missing':
+        this.scanned(`${player.id}-${msg.id}`)
         this.failWaiter(player.id, msg.id, new Error(`${player.name}'s phone no longer has that photo (page reloaded?)`))
         break
       case 'place':
@@ -526,8 +527,7 @@ export class HostGame {
       e.setConnected(existing.id, true)
       this.log('info', `${existing.name} reconnected`)
       for (const w of this.waiters.values()) if (w.ownerId === existing.id) conn.send({ t: 'want', id: w.clientId })
-      const rescan = [...this.pendingFaces.values()].filter((m) => m.ownerId === existing.id).map((m) => m.clientId)
-      if (rescan.length) conn.send({ t: 'scan-faces', ids: rescan })
+      this.requestScan(this.scanFaces, existing.id)
       if (existing.pending) conn.send({ t: 'pending' })
       else conn.send({ t: 'welcome', playerId: existing.id, token: existing.token, role: existing.role, have: this.havePhotos(existing.id), started: e.locked })
       conn.send({ t: 'snap', snap: publicSnapshot(e.snapshot()) })
@@ -589,11 +589,17 @@ export class HostGame {
           known.gps = it.gps
           added.push(known)
         }
+        // details of a photo the host picked
+        if (it.thumb && !detailed(known)) {
+          if (this.fillDetails(known, it)) {
+            if (this.scanFaces && this.pendingScan.has(known.id)) this.facesDone.add(known.id)
+            added.push(known)
+          }
+          this.scanned(known.id)
+        }
         continue
       }
       if (have.size >= MAX_PHOTOS_PER_PLAYER) continue
-      const thumb = toBuffer(it.thumb)
-      if (!thumb || thumb.byteLength > 120_000) continue
       have.add(it.id)
       const meta: MetaPhoto = {
         id: `${ownerId}-${it.id}`,
@@ -602,16 +608,14 @@ export class HostGame {
         date: it.date,
         hasTime: it.hasTime && it.dateSource === 'exif',
         gps: it.gps ?? null,
-        hash: String(it.hash ?? '').slice(0, 16),
-        sharp: Number(it.sharp) || 0,
-        w: Number(it.w) || 0,
-        h: Number(it.h) || 0,
-        faces: (it.faces ?? []).slice(0, 12).flatMap((b) => {
-          const x = toBuffer(b)
-          return x ? [new Float32Array(x)] : []
-        }),
-        thumb: new Blob([thumb], { type: 'image/jpeg' }),
+        hash: '',
+        sharp: 0,
+        w: 0,
+        h: 0,
+        faces: [],
+        thumb: new Blob([]),
       }
+      if (it.thumb) this.fillDetails(meta, it)
       this.metas.push(meta)
       mine.set(it.id, meta)
       added.push(meta)
@@ -621,6 +625,21 @@ export class HostGame {
     this.connByPlayer.get(ownerId)?.send({ t: 'meta-ack', ids: acked })
     this.statsSoon()
     this.scheduleSync()
+  }
+
+  private fillDetails(m: MetaPhoto, it: MetaItem): boolean {
+    const thumb = toBuffer(it.thumb)
+    if (!thumb || thumb.byteLength > 120_000) return false
+    m.hash = String(it.hash ?? '').slice(0, 16)
+    m.sharp = Number(it.sharp) || 0
+    m.w = Number(it.w) || 0
+    m.h = Number(it.h) || 0
+    m.faces = (it.faces ?? []).slice(0, 12).flatMap((b) => {
+      const x = toBuffer(b)
+      return x ? [new Float32Array(x)] : []
+    })
+    m.thumb = new Blob([thumb], { type: 'image/jpeg' })
+    return true
   }
 
   // ---- fetching full photos from phones, only when the game needs them ---------
@@ -774,7 +793,7 @@ export class HostGame {
     ]
     const picked = spreadSample(pool, e.settings.deckSize * SUBSET_FACTOR)
     const libTodo = picked.flatMap((x) => (x.lib && !x.lib.a ? [x.lib] : []))
-    const phoneTodo = faces ? picked.flatMap((x) => (x.meta && !this.facesDone.has(x.meta.id) ? [x.meta] : [])) : []
+    const phoneTodo = picked.flatMap((x) => (x.meta && !(faces ? this.facesDone.has(x.meta.id) : detailed(x.meta)) ? [x.meta] : []))
     if (!libTodo.length && !phoneTodo.length) return
     const prep: PrepState = { done: 0, total: libTodo.length + phoneTodo.length, startedAt: Date.now() }
     let stopped = false
@@ -801,42 +820,36 @@ export class HostGame {
         this.patch({ prep: { ...prep } })
       }
     }
-    // the phones scan their picked photos themselves; every answer counts as one step
+    // the phones analyse their picked photos themselves; every answer counts as one step
     const phones = new Promise<void>((resolve) => {
       if (!phoneTodo.length) return resolve()
-      this.onFacesScanned = () => {
+      this.onScanned = () => {
         prep.done++
         this.patch({ prep: { ...prep } })
-        if (!this.pendingFaces.size) resolve()
+        if (!this.pendingScan.size) resolve()
       }
-      const byOwner = new Map<string, string[]>()
-      for (const m of phoneTodo) {
-        byOwner.set(m.ownerId, [...(byOwner.get(m.ownerId) ?? []), m.clientId])
-        this.pendingFaces.set(m.id, m)
-      }
-      for (const [owner, ids] of byOwner) this.connByPlayer.get(owner)?.send({ t: 'scan-faces', ids })
+      for (const m of phoneTodo) this.pendingScan.set(m.id, m)
+      this.requestScan(faces)
     })
     await Promise.race([Promise.all([...Array.from({ length: ANALYSE_WORKERS }, worker), phones]), stop])
-    this.pendingFaces.clear()
-    this.onFacesScanned = null
+    this.pendingScan.clear()
+    this.onScanned = null
   }
 
-  private onFaceData(ownerId: string, items: { id: string; faces: ArrayBuffer[] }[]) {
-    if (!Array.isArray(items)) return
-    const changed: MetaPhoto[] = []
-    for (const it of items.slice(0, 200)) {
-      const m = this.pendingFaces.get(`${ownerId}-${it?.id}`)
-      if (!m) continue
-      m.faces = (it.faces ?? []).slice(0, 12).flatMap((b) => {
-        const x = toBuffer(b)
-        return x ? [new Float32Array(x)] : []
-      })
-      this.facesDone.add(m.id)
-      this.pendingFaces.delete(m.id)
-      changed.push(m)
-      this.onFacesScanned?.()
-    }
-    if (changed.length) void saveMetas(changed)
+  private scanFaces = false
+
+  /** Ask each phone to analyse the photos that are waiting for it (again after a reconnect). */
+  private requestScan(faces = this.scanFaces, only?: string) {
+    this.scanFaces = faces
+    const byOwner = new Map<string, string[]>()
+    for (const m of this.pendingScan.values()) if (!only || m.ownerId === only) byOwner.set(m.ownerId, [...(byOwner.get(m.ownerId) ?? []), m.clientId])
+    for (const [owner, ids] of byOwner) this.connByPlayer.get(owner)?.send({ t: 'scan', ids, faces })
+  }
+
+  /** A phone answered a scan request (details arrived, or it no longer has the photo). */
+  private scanned(key: string) {
+    if (!this.pendingScan.delete(key)) return
+    this.onScanned?.()
   }
 
   private endPrep() {
@@ -899,7 +912,7 @@ export class HostGame {
       const cands: Candidate[] = []
       const totalFound = this.metas.length + this.library.length
       for (const m of this.metas) {
-        if (!e.player(m.ownerId) || (needGps && !m.gps)) continue
+        if (!e.player(m.ownerId) || (needGps && !m.gps) || !detailed(m)) continue
         const ppl = people(m.faces)
         cands.push({ id: m.id, date: m.date, gps: m.gps, hash: m.hash, sharp: m.sharp, w: m.w, h: m.h, people: ppl })
         makers.set(m.id, () => this.photoFromMeta(m, ppl))

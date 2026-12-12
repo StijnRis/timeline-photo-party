@@ -1,6 +1,6 @@
 import { writable, type Writable } from 'svelte/store'
 import type { ClientGame } from './client'
-import { analyzeFile, facesOf, IMAGE_RE, resizeToJpeg, type Analysis } from './analyze'
+import { analyzeFile, IMAGE_RE, readMeta, resizeToJpeg } from './analyze'
 import { loadHuman } from './faces'
 import type { MetaItem } from './types'
 
@@ -18,8 +18,8 @@ export interface PhoneState {
   total: number
   stored: number
   acked: number
-  /** photos face-scanned so far (only the ones the host picked) */
-  faceScans: number
+  /** photos fully analysed so far (only the ones the host picked) */
+  analysed: number
   skipped: number
   faces: boolean | null
   startedAt: number
@@ -40,7 +40,7 @@ export class PhoneLibrary {
   private files = new Map<string, File>()
   private metas = new Map<string, MetaItem>()
   private acked = new Set<string>()
-  private waiting = new Map<string, { file: File; a: Analysis }>()
+  private waiting = new Map<string, File>()
   private stop = false
   private wake: { release(): Promise<void> } | null = null
   private cur: PhoneState
@@ -52,7 +52,7 @@ export class PhoneLibrary {
       total: 0,
       stored: 0,
       acked: 0,
-      faceScans: 0,
+      analysed: 0,
       skipped: 0,
       faces: null,
       startedAt: 0,
@@ -109,13 +109,14 @@ export class PhoneLibrary {
       if (this.stop) break
       const id = photoId(file)
       try {
-        const a = await analyzeFile(file, { faces: false, allowFileDate: false })
+        // quick scan: only the file header (date, place), nothing is decoded
+        const { date, gps } = await readMeta(file)
         this.files.set(id, file)
-        if (a.date == null) {
-          this.waiting.set(id, { file, a })
+        if (date == null) {
+          this.waiting.set(id, file)
           this.set({ undated: [...this.cur.undated, { id, url: URL.createObjectURL(file), manual: null }] })
         } else {
-          const meta = await this.buildMeta(id, file, a, a.date, a.hasTime, a.dateSource === 'file' ? 'file' : 'exif')
+          const meta = this.lightMeta(id, date, true, 'exif', gps)
           this.metas.set(id, meta)
           batch.push(meta)
           if (batch.length >= 8) flush()
@@ -133,22 +134,9 @@ export class PhoneLibrary {
     this.wake?.release().catch(() => {})
   }
 
-  private async buildMeta(id: string, file: File, a: Analysis, date: number, hasTime: boolean, dateSource: MetaItem['dateSource']): Promise<MetaItem> {
-    const thumb = await (await resizeToJpeg(file, 256, 0.6)).arrayBuffer()
-    this.gpsById.set(id, a.gps ?? null)
-    return {
-      id,
-      date,
-      hasTime,
-      dateSource,
-      gps: this.needGps ? (a.gps ?? null) : null,
-      hash: a.hash,
-      sharp: a.sharp,
-      w: a.w,
-      h: a.h,
-      faces: [],
-      thumb,
-    }
+  private lightMeta(id: string, date: number, hasTime: boolean, dateSource: MetaItem['dateSource'], gps: MetaItem['gps']): MetaItem {
+    this.gpsById.set(id, gps ?? null)
+    return { id, date, hasTime, dateSource, gps: this.needGps ? (gps ?? null) : null }
   }
 
   /**
@@ -176,7 +164,7 @@ export class PhoneLibrary {
     const m = /^(\d{4})-(\d{2})$/.exec(month)
     if (!w || !m) return
     const date = new Date(Number(m[1]), Number(m[2]) - 1, 15, 12).getTime()
-    const meta = await this.buildMeta(id, w.file, w.a, date, false, 'manual')
+    const meta = this.lightMeta(id, date, false, 'manual', (await readMeta(w)).gps)
     this.metas.set(id, meta)
     this.waiting.delete(id)
     this.set({ undated: this.cur.undated.filter((u) => u.id !== id), stored: this.metas.size })
@@ -194,22 +182,36 @@ export class PhoneLibrary {
     for (let i = 0; i < todo.length; i += 8) game.send({ t: 'meta', items: todo.slice(i, i + 8) })
   }
 
-  /** the host picked these photos for the game: face-scan them (the only face work a phone does) */
-  async scanFaces(game: ClientGame, ids: string[]) {
-    const ready = !!(await loadHuman((n) => this.set({ note: n })))
-    this.set({ faces: ready, note: '' })
+  /** The host picked these photos: the slow analysis (decoding, preview, faces) happens only for them. */
+  async scan(game: ClientGame, ids: string[], withFaces: boolean) {
+    const ready = withFaces && !!(await loadHuman((n) => this.set({ note: n })))
+    if (withFaces) this.set({ faces: ready, note: '' })
     for (const id of ids) {
       const file = this.files.get(id)
-      let faces: Float32Array[] = []
-      if (ready && file) {
-        try {
-          faces = await facesOf(file)
-        } catch {
-          /* unreadable: counts as no faces */
-        }
+      const light = this.metas.get(id)
+      if (!file || !light) {
+        game.send({ t: 'photo-missing', id })
+        continue
       }
-      game.send({ t: 'face-data', items: [{ id, faces: faces.map((f) => f.buffer.slice(0) as ArrayBuffer) }] })
-      this.set({ faceScans: this.cur.faceScans + 1 })
+      try {
+        const a = await analyzeFile(file, { faces: ready, allowFileDate: false })
+        const thumb = await (await resizeToJpeg(file, 256, 0.6)).arrayBuffer()
+        const meta: MetaItem = {
+          ...light,
+          hash: a.hash,
+          sharp: a.sharp,
+          w: a.w,
+          h: a.h,
+          faces: a.faces.map((f) => f.buffer.slice(0) as ArrayBuffer),
+          thumb,
+        }
+        this.metas.set(id, meta)
+        game.send({ t: 'meta', items: [meta] })
+        this.set({ analysed: this.cur.analysed + 1 })
+      } catch {
+        game.send({ t: 'photo-missing', id })
+        this.set({ skipped: this.cur.skipped + 1 })
+      }
     }
   }
 

@@ -24,12 +24,9 @@ const isMeta = (it: any) =>
   typeof it.hasTime === 'boolean' &&
   (it.dateSource === 'exif' || it.dateSource === 'manual' || it.dateSource === 'file') &&
   isGps(it.gps) &&
-  isStr(it.hash, 16) &&
-  isNum(it.sharp) &&
-  isNum(it.w) &&
-  isNum(it.h) &&
-  isEmbeddings(it.faces, 12) &&
-  isBuf(it.thumb, MAX_THUMB_BYTES)
+  // details come all together or not at all (quick scan)
+  (it.thumb === undefined ||
+    (isStr(it.hash, 16) && isNum(it.sharp) && isNum(it.w) && isNum(it.h) && isEmbeddings(it.faces, 12) && isBuf(it.thumb, MAX_THUMB_BYTES)))
 
 /**
  * One checker per message type. Typing the table by the protocol unions makes the compiler
@@ -49,8 +46,6 @@ const CLIENT_CHECKS: { [K in ClientMsg['t']]: Check } = {
   profile: (x) => x.avatar === null || isStr(x.avatar, 30000),
   faces: (x) => isEmbeddings(x.embeddings, 6),
   meta: (x) => Array.isArray(x.items) && x.items.length <= 200 && x.items.every(isMeta),
-  'face-data': (x) =>
-    Array.isArray(x.items) && x.items.length <= 200 && x.items.every((it: any) => it && isStr(it.id, 64) && isEmbeddings(it.faces, 12)),
   'photo-data': (x) => isStr(x.id, 64) && isBuf(x.data, MAX_PHOTO_BYTES),
   'photo-missing': (x) => isStr(x.id, 64),
   place: (x) => isNum(x.slot),
@@ -73,7 +68,7 @@ const HOST_CHECKS: { [K in HostMsg['t']]: Check } = {
     x.have.length <= 100_000 &&
     x.have.every((i) => isStr(i, 64)) &&
     typeof x.started === 'boolean',
-  'scan-faces': (x) => Array.isArray(x.ids) && x.ids.length <= 100_000 && x.ids.every((i) => isStr(i, 64)),
+  scan: (x) => typeof x.faces === 'boolean' && Array.isArray(x.ids) && x.ids.length <= 100_000 && x.ids.every((i) => isStr(i, 64)),
   pending: () => true,
   denied: (x) => isStr(x.reason, 500),
   version: (x) => isNum(x.build),

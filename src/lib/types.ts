@@ -153,13 +153,14 @@ export interface MetaItem {
   dateSource: 'exif' | 'manual' | 'file'
   /** where it was taken (EXIF GPS), needed for the map modes */
   gps?: LatLon | null
-  hash: string
-  sharp: number
-  w: number
-  h: number
-  faces: ArrayBuffer[]
+  /** The details below are left out in the first quick scan and sent only for photos the host picked. */
+  hash?: string
+  sharp?: number
+  w?: number
+  h?: number
+  faces?: ArrayBuffer[]
   /** tiny JPEG preview (about 256 px) */
-  thumb: ArrayBuffer
+  thumb?: ArrayBuffer
 }
 
 export type ClientMsg =
@@ -169,8 +170,6 @@ export type ClientMsg =
   | { t: 'faces'; embeddings: ArrayBuffer[] }
   /** metadata + tiny preview for photos; the full image is only sent when the host asks for it */
   | { t: 'meta'; items: MetaItem[] }
-  /** face embeddings of the photos the host asked for with 'scan-faces' (an empty list = no face found) */
-  | { t: 'face-data'; items: { id: string; faces: ArrayBuffer[] }[] }
   | { t: 'photo-data'; id: string; data: ArrayBuffer }
   | { t: 'photo-missing'; id: string }
   | { t: 'place'; slot: number }
@@ -194,6 +193,6 @@ export type HostMsg =
   | { t: 'snap'; snap: Snapshot }
   | { t: 'meta-ack'; ids: string[] }
   | { t: 'want'; id: string }
-  /** the photos picked for the game: scan these for faces (everything else is never face-scanned) */
-  | { t: 'scan-faces'; ids: string[] }
+  /** the photos picked for the game: answer with a full 'meta' (hash, sharpness, size, preview and, if asked, faces) for these; everything else is never analysed */
+  | { t: 'scan'; ids: string[]; faces: boolean }
   | { t: 'pong' }
