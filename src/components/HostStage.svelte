@@ -6,6 +6,7 @@
   import Timer from './Timer.svelte'
   import Qr from './Qr.svelte'
   import GeoMap from './GeoMap.svelte'
+  import SettingsForm from './SettingsForm.svelte'
   import { fmtKm } from '../lib/geo'
 
   let { game }: { game: HostGame } = $props()
@@ -40,7 +41,7 @@
   const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
   let showQr = $state(false)
   let confirmEnd = $state(false)
-  let showLog = $state(false)
+  let sidebar = $state<'settings' | 'log' | null>(null)
   let loadingSince = $state(0)
   let loadingFor = $state(0)
   const problems = $derived($ui.log.filter((l) => l.level !== 'info').length)
@@ -100,7 +101,7 @@
     {#if snap.phase !== 'finished'}
       <button class={snap.paused ? 'pink small' : 'ghost small'} onclick={() => game.togglePause()} title="Pause (P)">{snap.paused ? '▶ Resume' : '⏸ Pause'}</button>
     {/if}
-    <button class="ghost small" onclick={() => (showLog = !showLog)}>📋 Log{problems ? ` ⚠${problems}` : ''}</button>
+    <button class="ghost small" onclick={() => (sidebar = sidebar ? null : 'settings')} title="Settings and log">⚙ Settings{problems ? ` ⚠${problems}` : ''}</button>
     <button class="ghost small" onclick={() => (showQr = !showQr)}>📱 Join</button>
     <button class="ghost small" onclick={fullscreen}>⛶</button>
     {#if snap.phase !== 'finished'}
@@ -241,7 +242,7 @@
         {#if (versus && snap.phase === 'reveal' && snap.reveal?.map) || (cardMap && snap.turn && snap.phase !== 'lightning' && snap.phase !== 'lightning-reveal')}
           <div class="panel">
             {#if cardMap}<div class="muted" style="margin-bottom:.3rem">{active?.name}’s map: blue = their cards, the new pin has to be closer to the real spot than all of them</div>{/if}
-            <GeoMap markers={mapMarkers} height="min(46vh, 420px)" />
+            <GeoMap markers={mapMarkers} height="30vh" />
           </div>
         {/if}
 
@@ -304,34 +305,50 @@
     </div>
   {/if}
 
-  {#if showLog}
-    <div class="log panel">
-      <div class="row" style="justify-content:space-between"><b>What’s happening</b><button class="ghost small" onclick={() => (showLog = false)}>✕</button></div>
-      <div class="muted" style="font-size:.8rem">Signalling server: {$ui.net}{$ui.netDetail ? ` (${$ui.netDetail})` : ''} · players online: {seated.filter((p) => p.connected).length}/{seated.length}</div>
-      {#each [...$ui.log].reverse() as l}
-        <div class="line {l.level}"><span class="muted">{hhmmss(l.at)}</span> {l.msg}</div>
+  {#if sidebar}
+    <aside class="side panel" aria-label="Settings and log">
+      <div class="row" style="flex-wrap:nowrap">
+        <button class={sidebar === 'settings' ? 'pink small' : 'ghost small'} onclick={() => (sidebar = 'settings')}>⚙ Settings</button>
+        <button class={sidebar === 'log' ? 'pink small' : 'ghost small'} onclick={() => (sidebar = 'log')}>📋 Log{problems ? ` ⚠${problems}` : ''}</button>
+        <span class="grow"></span>
+        <button class="ghost small" onclick={() => (sidebar = null)} aria-label="Close">✕</button>
+      </div>
+      {#if sidebar === 'settings'}
+        <div class="muted" style="font-size:.8rem">Changes apply right away. Some settings only affect the next turn or photo.</div>
+        <SettingsForm {game} />
       {:else}
-        <div class="muted">Nothing yet.</div>
-      {/each}
-    </div>
+        <div class="muted" style="font-size:.8rem">Signalling server: {$ui.net}{$ui.netDetail ? ` (${$ui.netDetail})` : ''} · players online: {seated.filter((p) => p.connected).length}/{seated.length}</div>
+        {#each [...$ui.log].reverse() as l}
+          <div class="line {l.level}"><span class="muted">{hhmmss(l.at)}</span> {l.msg}</div>
+        {:else}
+          <div class="muted">Nothing yet.</div>
+        {/each}
+      {/if}
+    </aside>
   {/if}
 </div>
 
 <style>
-  .stage { min-height: 100dvh; padding: .8rem; display: flex; flex-direction: column; gap: 1rem; }
+  .stage { height: 100dvh; overflow: hidden; padding: .8rem; display: flex; flex-direction: column; gap: .6rem; }
   header { position: relative; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1rem; flex: 1; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1rem; flex: 1; min-height: 0; }
+  main > aside { overflow: hidden; min-height: 0; }
+  .main { min-height: 0; gap: .5rem; }
   .main { min-width: 0; }
   @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
-  .photo { position: relative; display: grid; place-items: center; background: #0008; border-radius: 20px; overflow: hidden; min-height: 60vh; flex: 1; }
-  .photo img { max-width: 100%; max-height: 68vh; width: auto; height: auto; min-height: 50vh; object-fit: contain; display: block; }
-  .status { padding: 3rem 1rem; text-align: center; display: flex; flex-direction: column; gap: .6rem; align-items: center; max-width: 560px; }
+  .photo { position: relative; display: grid; place-items: center; background: #0008; border-radius: 20px; overflow: hidden; min-height: 0; flex: 1; }
+  .photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+  .stage :global(.tl) { scrollbar-width: none; }
+  .stage :global(.tl.big .card img) { height: clamp(90px, 16vh, 220px); }
+  .stage :global(.panel) { padding: .6rem; }
+  .status { padding: 1rem; text-align: center; display: flex; flex-direction: column; gap: .6rem; align-items: center; max-width: 560px; }
   .err-box { color: var(--text); }
   .err-box > div:nth-child(3) { color: var(--red); }
   .spin { width: 48px; height: 48px; border-radius: 50%; border: 5px solid var(--line); border-top-color: var(--pink); animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .pause { position: fixed; inset: 0; background: #0b0820e8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; z-index: 20; }
-  .log { position: fixed; left: 1rem; bottom: 1rem; width: min(520px, calc(100vw - 2rem)); max-height: 45vh; overflow: auto; z-index: 30; font-size: .85rem; display: flex; flex-direction: column; gap: .3rem; }
+  .side { position: fixed; right: 0; top: 0; bottom: 0; width: min(440px, 100vw); border-radius: 20px 0 0 20px; overflow-y: auto; z-index: 30; font-size: .85rem; display: flex; flex-direction: column; gap: .5rem; background: var(--bg2); }
+  .side :global(.field label) { font-size: .85rem; }
   .line.warn { color: var(--yellow); }
   .line.error { color: var(--red); }
 
