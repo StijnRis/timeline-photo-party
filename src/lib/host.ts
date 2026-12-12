@@ -579,9 +579,14 @@ export class HostGame {
     if (s.password) {
       const now = Date.now()
       this.badPasswords = this.badPasswords.filter((t) => now - t < 60_000)
-      if (this.badPasswords.length >= 5) return this.deny(conn, 'Too many wrong passwords. Try again in a minute.')
+      const who = `"${(msg.name || 'Guest').trim().slice(0, 20)}"`
+      if (this.badPasswords.length >= 5) {
+        this.log('warn', `${who} was blocked: too many wrong passwords in the last minute`)
+        return this.deny(conn, 'Too many wrong passwords. Try again in a minute.')
+      }
       if (!safeEqual(msg.password, s.password)) {
         this.badPasswords.push(now)
+        this.log('warn', `${who} tried a wrong room password`)
         return this.deny(conn, 'Wrong password.')
       }
     }
