@@ -5,6 +5,9 @@ const MAX_PHOTO_BYTES = 3_000_000
 
 const isStr = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const isLat = (v: unknown): v is number => isNum(v) && v >= -90 && v <= 90
+const isLon = (v: unknown): v is number => isNum(v) && v >= -180 && v <= 180
+const isGps = (v: unknown) => v === undefined || v === null || (typeof v === 'object' && isLat((v as any).lat) && isLon((v as any).lon))
 const isBuf = (v: unknown, max: number): v is ArrayBuffer => v instanceof ArrayBuffer && v.byteLength <= max
 const isEmbeddings = (v: unknown, maxCount: number): v is ArrayBuffer[] =>
   Array.isArray(v) && v.length <= maxCount && v.every((b) => isBuf(b, MAX_EMBEDDING_BYTES) && b.byteLength % 4 === 0)
@@ -36,6 +39,7 @@ export function isValidClientMsg(m: unknown): m is ClientMsg {
         isNum(x.date) &&
         typeof x.hasTime === 'boolean' &&
         (x.dateSource === 'exif' || x.dateSource === 'manual' || x.dateSource === 'file') &&
+        isGps(x.gps) &&
         isEmbeddings(x.faces, 12) &&
         isBuf(x.data, MAX_PHOTO_BYTES)
       )
@@ -45,6 +49,8 @@ export function isValidClientMsg(m: unknown): m is ClientMsg {
     case 'challenge':
     case 'vote':
       return isNum(x.slot)
+    case 'mapguess':
+      return isLat(x.lat) && isLon(x.lon)
     case 'guess':
       return isNum(x.year)
     case 'react':

@@ -5,6 +5,8 @@
   import Timeline from './Timeline.svelte'
   import Timer from './Timer.svelte'
   import Qr from './Qr.svelte'
+  import GeoMap from './GeoMap.svelte'
+  import { fmtKm } from '../lib/geo'
 
   let { game }: { game: HostGame } = $props()
   const ui = game.ui
@@ -14,6 +16,19 @@
   const name = (id: string | null | undefined) => (id ? (byId.get(id)?.name ?? '?') : '')
   const seated = $derived(snap.players.filter((p) => p.role === 'player' && !p.pending))
   const active = $derived(snap.turn ? byId.get(snap.turn.activeId) : undefined)
+  const mode = $derived(snap.settings.gameMode)
+  const hasTimeline = $derived(mode !== 'map')
+  const hasMap = $derived(mode !== 'timeline')
+  const PALETTE = ['#ff4fa3', '#4fd1ff', '#ffd84f', '#7dff8a', '#c58bff', '#ff9a4f', '#4fffd8', '#ff6b6b']
+  const colorOf = (id: string) => PALETTE[Math.max(0, seated.findIndex((p) => p.id === id)) % PALETTE.length]
+  const mapMarkers = $derived(
+    snap.reveal?.map
+      ? [
+          ...snap.reveal.map.guesses.map((g, i) => ({ lat: g.lat, lon: g.lon, color: colorOf(g.id), label: `${i === 0 ? '🏆 ' : ''}${name(g.id)} · ${fmtKm(g.km)}` })),
+          { lat: snap.reveal.map.lat, lon: snap.reveal.map.lon, color: '#ffd84f', label: 'Here!', truth: true },
+        ]
+      : [],
+  )
   const joinUrl = joinLink(game.code)
   let showQr = $state(false)
   let confirmEnd = $state(false)
@@ -53,6 +68,7 @@
     <b class="code">{game.code}</b>
     <span class="tag">Turn {snap.turn?.n ?? '–'}</span>
     <span class="tag">🃏 {snap.deckRemaining} photos left</span>
+    <span class="tag">{mode === 'map' ? '📍 map' : mode === 'both' ? '🗓️+📍 both' : '🗓️ timeline'}</span>
     <span class="tag">first to {snap.settings.cardsToWin} cards</span>
     <span class="grow"></span>
     {#each $ui.reactions as r (r.key)}<span class="react" style="left:{10 + ((r.key.charCodeAt(0) * 7) % 70)}%" title={r.name}>{r.emoji}</span>{/each}
@@ -99,13 +115,21 @@
         {:else if snap.phase === 'turn'}
           <div class="row" style="justify-content:center;gap:1.5rem">
             {#if active}{#if $ui.avatars[active.id]}<img class="avatar lg" src={$ui.avatars[active.id]} alt="" />{/if}{/if}
-            <h2 style="margin:0;font-size:2rem">{active ? `${active.name}, where does this go?` : 'Waiting…'}</h2>
+            <h2 style="margin:0;font-size:2rem">
+              {#if mode === 'map'}📍 Where was this photo taken?{:else if mode === 'both'}{active ? `${active.name}: when? Everyone: where?` : 'Waiting…'}{:else}{active ? `${active.name}, where does this go?` : 'Waiting…'}{/if}
+            </h2>
             {#if snap.turn}<Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />{/if}
           </div>
         {:else if snap.phase === 'challenge'}
           <div class="row" style="justify-content:center;gap:1.5rem">
-            <h2 style="margin:0;font-size:2rem">⚡ Think {active?.name} is wrong? Challenge now!</h2>
+            <h2 style="margin:0;font-size:2rem">{hasTimeline ? `⚡ Think ${active?.name} is wrong? Challenge now!` : '📍 Last pins…'}</h2>
             {#if snap.turn}<Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />{/if}
+          </div>
+        {/if}
+
+        {#if hasMap && (snap.phase === 'turn' || snap.phase === 'challenge') && snap.turn}
+          <div class="center muted">
+            📍 Pinned {snap.turn.guessed.length}/{seated.length}: {snap.turn.guessed.map(name).join(', ') || 'nobody yet'}
           </div>
         {/if}
 
@@ -120,11 +144,18 @@
             <div class="reveal" class:ok={r.correct} class:steal={r.stolen}>
               <div class="date">{fmtDate(r.date)}</div>
               {#if r.hasTime}<div class="muted">Taken at {fmtTime(r.date)}</div>{/if}
-              <div class="verdict">
-                {#if r.correct}✅ Correct! {name(snap.turn?.activeId)} keeps it
-                {:else if r.stolen}🏴‍☠️ {name(r.awardedTo)} steals it!
-                {:else}❌ Nope, the card is gone{/if}
-              </div>
+              {#if hasTimeline}
+                <div class="verdict">
+                  {#if r.correct}✅ Correct! {name(snap.turn?.activeId)} keeps it
+                  {:else if r.stolen}🏴‍☠️ {name(r.awardedTo)} steals it!
+                  {:else}❌ Nope, the card is gone{/if}
+                </div>
+              {/if}
+              {#if hasMap}
+                <div class="verdict" class:mapv={!r.map?.winnerId} style="color:var(--green)">
+                  {#if r.map?.winnerId}📍 {name(r.map.winnerId)} was closest ({fmtKm(r.map.guesses[0].km)})!{:else}📍 Nobody pinned the map{/if}
+                </div>
+              {/if}
               {#if r.faces.length}<div class="muted">In this photo: {r.faces.map(name).join(', ')}</div>{/if}
               {#if r.ownerId}<div class="muted">Shared by {name(r.ownerId)}</div>{/if}
             </div>
@@ -146,7 +177,11 @@
           </div>
         {/if}
 
-        {#if active && snap.turn && snap.phase !== 'lightning' && snap.phase !== 'lightning-reveal'}
+        {#if snap.phase === 'reveal' && snap.reveal?.map}
+          <GeoMap markers={mapMarkers} height="min(46vh, 420px)" />
+        {/if}
+
+        {#if hasTimeline && active && snap.turn && snap.phase !== 'lightning' && snap.phase !== 'lightning-reveal'}
           <div class="panel">
             <div class="muted" style="margin-bottom:.3rem">{active.name}’s timeline</div>
             <Timeline
@@ -155,7 +190,7 @@
               selected={pin}
               {marks}
               votes={snap.phase === 'turn' ? snap.turn.votes : []}
-              highlight={snap.reveal?.awardedTo === active.id ? snap.reveal.photoId : null}
+              highlight={snap.reveal?.cardsTo.includes(active.id) ? snap.reveal.photoId : null}
             />
           </div>
         {/if}
@@ -164,10 +199,9 @@
 
         <div class="row" style="justify-content:center">
           {#if snap.phase === 'turn' || snap.phase === 'challenge'}
-            <button class="ghost" onclick={() => eng.advance()}>{snap.phase === 'turn' ? 'Lock in now' : 'Reveal now'}</button>
+            <button class="ghost" onclick={() => eng.advance()}>{snap.phase === 'turn' && hasTimeline ? 'Lock in now' : 'Reveal now'}</button>
             <button class="ghost" onclick={() => eng.skipTurn()}>Skip turn</button>
           {:else if snap.phase === 'reveal'}
-            <button class="ghost" onclick={() => snap.turn && eng.awardBonus(snap.turn.activeId)} title="Gives the active player +1 challenge token">⭐ Bonus: named the event or place (+1 token)</button>
             <button class="pink big" onclick={() => eng.advance()}>Next ▶</button>
           {:else if snap.phase === 'lightning'}
             <button class="ghost" onclick={() => eng.advance()}>Reveal now</button>
@@ -184,10 +218,10 @@
               {#if $ui.avatars[p.id]}<img class="avatar" src={$ui.avatars[p.id]} alt="" />{:else}<div class="avatar">{p.name[0]}</div>{/if}
               <b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{p.name}</b>
               {#if !p.connected}<span class="tag bad">offline</span>{/if}
-              <span class="tag">⚡{p.tokens}</span>
+              {#if hasTimeline}<span class="tag">⚡{p.tokens}</span>{/if}
               <b style="font-size:1.4rem">{p.cards.length}</b>
             </div>
-            <Timeline cards={p.cards} compact highlight={snap.reveal?.awardedTo === p.id ? snap.reveal.photoId : null} />
+            <Timeline cards={p.cards} compact highlight={snap.reveal?.cardsTo.includes(p.id) ? snap.reveal.photoId : null} />
           </div>
         {/each}
         {#if snap.players.some((p) => p.role === 'audience' && !p.pending)}
@@ -207,7 +241,7 @@
   .photo img { max-width: 100%; max-height: 52vh; object-fit: contain; display: block; }
   .reveal { position: absolute; inset: auto 0 0 0; padding: 1rem; text-align: center; background: linear-gradient(transparent, #000d 40%); animation: pop .3s; }
   .date { font-size: clamp(2rem, 5vw, 3.4rem); font-weight: 900; }
-  .verdict { font-size: 1.6rem; font-weight: 800; color: var(--red); }
+  .verdict { font-size: 1.4rem; font-weight: 800; color: var(--red); }
   .reveal.ok .verdict { color: var(--green); }
   .reveal.steal .verdict { color: var(--yellow); }
   .player.act { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink); }

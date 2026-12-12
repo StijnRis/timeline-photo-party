@@ -1,7 +1,7 @@
 <script lang="ts">
   import { joinLink } from '../lib/net'
   import type { HostGame } from '../lib/host'
-  import type { PhotoMode } from '../lib/types'
+  import type { GameMode, PhotoMode } from '../lib/types'
   import Qr from './Qr.svelte'
 
   let { game }: { game: HostGame } = $props()
@@ -124,6 +124,17 @@
     <div class="row" style="justify-content:space-between">
       <h3 style="margin:0">Game settings</h3>
       <button class="ghost small" onclick={() => (showSettings = !showSettings)}>{showSettings ? 'Hide' : 'Show'}</button>
+    </div>
+    <div>
+      <label for="gm">Game mode</label>
+      <select id="gm" value={s.gameMode} onchange={(e) => game.setSettings({ gameMode: (e.target as HTMLSelectElement).value as GameMode })}>
+        <option value="timeline">🗓️ Timeline: place the photo by date</option>
+        <option value="map">📍 Map: pin where it was taken, closest wins</option>
+        <option value="both">🗓️📍 Both at the same time</option>
+      </select>
+      {#if s.gameMode !== 'timeline'}
+        <div class="muted" style="font-size:.85rem;margin-top:.3rem">Map modes only use photos with GPS location data (EXIF). Photos without one are skipped.</div>
+      {/if}
     </div>
     <div class="row">
       <div class="grow">

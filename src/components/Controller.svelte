@@ -3,6 +3,9 @@
   import { fmtDate } from '../lib/format'
   import Timeline from './Timeline.svelte'
   import Timer from './Timer.svelte'
+  import GeoMap from './GeoMap.svelte'
+  import { fmtKm } from '../lib/geo'
+  import type { LatLon } from '../lib/types'
 
   let { game }: { game: ClientGame } = $props()
   const ui = game.ui
@@ -14,6 +17,13 @@
   const iAmActive = $derived(!!snap?.turn && snap.turn.activeId === meId)
   const nm = (id: string) => snap?.players.find((p) => p.id === id)?.name ?? '?'
   const EMOJI = ['😂', '😱', '🔥', '👏', '😍', '🤔']
+
+  const mode = $derived(snap?.settings.gameMode ?? 'timeline')
+  const hasTimeline = $derived(mode !== 'map')
+  const canMap = $derived(mode !== 'timeline' && !isAudience && !!me)
+  let myPin = $state<LatLon | null>(null)
+  let tab = $state<'when' | 'where'>('when')
+  const iGuessed = $derived(!!snap?.turn?.guessed.includes(meId))
 
   let mySlot = $state<number | null>(null)
   let myVote = $state<number | null>(null)
@@ -32,6 +42,8 @@
       myVote = null
       myChallenge = null
       guessed = false
+      myPin = null
+      tab = mode === 'map' ? 'where' : 'when'
     }
   })
 
@@ -62,7 +74,7 @@
   <div class="col" style="flex:1">
     <div class="row" style="justify-content:space-between">
       <b>{me?.name ?? ''}</b>
-      {#if !isAudience && me}<span class="tag">⚡ {me.tokens} tokens · 🃏 {me.cards.length}/{snap.settings.cardsToWin}</span>{:else}<span class="tag">👀 spectator</span>{/if}
+      {#if !isAudience && me}<span class="tag">{hasTimeline ? `⚡ ${me.tokens} tokens · ` : ''}🃏 {me.cards.length}/{snap.settings.cardsToWin}</span>{:else}<span class="tag">👀 spectator</span>{/if}
     </div>
 
     {#if snap.notice}<div class="tag">{snap.notice}</div>{/if}
@@ -103,8 +115,24 @@
         <p>Winner: {snap.lightning?.reveal?.winners.map(nm).join(' & ')}</p>
       </div>
     {:else if snap.turn}
+      {#if mode === 'both' && canMap && (snap.phase === 'turn' || snap.phase === 'challenge')}
+        <div class="row" style="justify-content:center">
+          <button class={tab === 'when' ? 'pink' : 'ghost'} onclick={() => (tab = 'when')}>🗓️ When</button>
+          <button class={tab === 'where' ? 'pink' : 'ghost'} onclick={() => (tab = 'where')}>
+            📍 Where {iGuessed ? '✓' : ''}
+          </button>
+        </div>
+      {/if}
       {#if snap.phase === 'turn'}
-        {#if iAmActive}
+        {#if mode === 'map' || (canMap && tab === 'where')}
+          <div class="panel col">
+            <div class="row" style="justify-content:space-between">
+              <h2 style="margin:0">📍 Where was this taken?</h2>
+              <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
+            </div>
+            {#if canMap}{@render mapPanel()}{:else}<p class="muted">Only players can pin the map. Watch the screen!</p>{/if}
+          </div>
+        {:else if iAmActive}
           <div class="panel col">
             <div class="row" style="justify-content:space-between">
               <h2 style="margin:0">Your turn! 👀 Look at the screen</h2>
@@ -124,6 +152,14 @@
             <Timeline cards={active?.cards ?? []} interactive vertical selected={myVote} onpick={(s) => { pickVote(s); buzz() }} />
           </div>
         {/if}
+      {:else if snap.phase === 'challenge' && canMap && tab === 'where'}
+        <div class="panel col">
+          <div class="row" style="justify-content:space-between">
+            <h3 style="margin:0">📍 Where was this taken?</h3>
+            <Timer ms={snap.turn.timerMs} at={$ui.at} total={Math.max(snap.settings.challengeSeconds, 10) * 1000} />
+          </div>
+          {@render mapPanel()}
+        </div>
       {:else if snap.phase === 'challenge'}
         <div class="panel col">
           <div class="row" style="justify-content:space-between">
@@ -151,15 +187,23 @@
         </div>
       {:else if snap.phase === 'reveal' && snap.reveal}
         {@const r = snap.reveal}
+        {@const mine = r.map?.guesses.find((g) => g.id === meId)}
         <div class="panel center col">
-          <div style="font-size:2.6rem">{r.correct ? '✅' : r.stolen ? '🏴‍☠️' : '❌'}</div>
-          <h2>{fmtDate(r.date)}</h2>
-          <p>
-            {#if r.correct}{nm(snap.turn.activeId)} got it right!
-            {:else if r.stolen}{nm(r.awardedTo ?? '')} stole the card!
-            {:else}Nobody got it. The photo is gone.{/if}
-          </p>
-          {#if r.awardedTo === meId}<p style="color:var(--green)">The card is on your timeline now.</p>{/if}
+          {#if mode === 'map'}
+            <div style="font-size:2.6rem">{r.map?.winnerId === meId ? '🎯' : '📍'}</div>
+            <h2>{r.map?.winnerId ? `${nm(r.map.winnerId)} was closest!` : 'Nobody pinned the map'}</h2>
+          {:else}
+            <div style="font-size:2.6rem">{r.correct ? '✅' : r.stolen ? '🏴‍☠️' : '❌'}</div>
+            <h2>{fmtDate(r.date)}</h2>
+            <p>
+              {#if r.correct}{nm(snap.turn.activeId)} got it right!
+              {:else if r.stolen}{nm(r.awardedTo ?? '')} stole the card!
+              {:else}Nobody got the date. The photo is gone.{/if}
+            </p>
+            {#if r.map?.winnerId}<p>📍 {nm(r.map.winnerId)} was closest</p>{/if}
+          {/if}
+          {#if mine}<p class="muted">Your pin was {fmtKm(mine.km)} away{r.map?.guesses[0]?.id === meId ? ' 🎉' : ''}.</p>{:else if canMap}<p class="muted">You didn’t pin the map this time.</p>{/if}
+          {#if r.cardsTo.includes(meId)}<p style="color:var(--green)">The card is on your timeline now.</p>{/if}
         </div>
       {/if}
     {/if}
@@ -176,3 +220,13 @@
     </div>
   </div>
 {/if}
+
+{#snippet mapPanel()}
+  {#if iGuessed}
+    <p style="color:var(--green);margin:0">📍 Pin locked in! {snap?.turn?.guessed.length}/{snap?.players.filter((p) => p.role === 'player' && !p.pending).length} have pinned.</p>
+  {:else}
+    <p class="muted" style="margin:0">Tap the map where you think it was taken. The closest pin wins the card.</p>
+    <GeoMap pick value={myPin} onpick={(p) => { myPin = p; buzz(20) }} />
+    <button class="pink big" disabled={!myPin} onclick={() => { game.send({ t: 'mapguess', lat: myPin!.lat, lon: myPin!.lon }); buzz(60) }}>Lock in 📍</button>
+  {/if}
+{/snippet}
