@@ -3,6 +3,7 @@
   import type { GameMode, PhotoMode } from '../lib/types'
 
   let { game }: { game: HostGame } = $props()
+  // svelte-ignore state_referenced_locally
   const ui = game.ui
   const s = $derived($ui.snap.settings)
   const num = (k: keyof typeof s) => (e: Event) => game.setSettings({ [k]: Number((e.target as HTMLInputElement).value) })

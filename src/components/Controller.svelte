@@ -8,6 +8,7 @@
   import type { LatLon } from '../lib/types'
 
   let { game }: { game: ClientGame } = $props()
+  // svelte-ignore state_referenced_locally
   const ui = game.ui
   const snap = $derived($ui.snap)
   const meId = $derived($ui.me?.id ?? '')

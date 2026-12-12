@@ -11,8 +11,10 @@
   import { play, isMuted, setMuted } from '../lib/sound'
 
   let { game }: { game: HostGame } = $props()
+  // svelte-ignore state_referenced_locally
   const ui = game.ui
   const snap = $derived($ui.snap)
+  // svelte-ignore state_referenced_locally
   const eng = game.engine
   const byId = $derived(new Map(snap.players.map((p) => [p.id, p])))
   const name = (id: string | null | undefined) => (id ? (byId.get(id)?.name ?? '?') : '')
@@ -176,7 +178,7 @@
             {/if}
           </div>
           {#if $ui.currentUrl}
-            <img src={$ui.currentUrl} alt="The photo to place" />
+            <img src={$ui.currentUrl} alt="Mystery card to place on the timeline" />
           {:else if snap.loadError}
             <div class="status err-box">
               <div style="font-size:2.4rem">⚠️</div>
