@@ -32,6 +32,8 @@ export interface PhoneState {
  * sent to the host straight away; the full photo stays on the phone until the host picks it.
  */
 export class PhoneLibrary {
+  /** location is only sent when the game mode needs it (map modes) */
+  needGps = false
   state: Writable<PhoneState>
   private files = new Map<string, File>()
   private metas = new Map<string, MetaItem>()
@@ -118,6 +120,7 @@ export class PhoneLibrary {
       date,
       hasTime,
       dateSource,
+      gps: this.needGps ? (a.gps ?? null) : null,
       hash: a.hash,
       sharp: a.sharp,
       w: a.w,

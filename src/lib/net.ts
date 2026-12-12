@@ -1,5 +1,7 @@
 import { Peer, type DataConnection } from 'peerjs'
 import type { ClientMsg, HostMsg } from './types'
+import { isValidClientMsg } from './validate'
+import { verifyHost, type Identity } from './identity'
 
 const PREFIX = 'tpp-'
 
@@ -19,9 +21,9 @@ export function peerOptions(): Record<string, unknown> {
 }
 
 /** Join URL for a room, preserving a custom signalling server. */
-export function joinLink(code: string): string {
+export function joinLink(code: string, fp?: string): string {
   const q = new URLSearchParams(location.search).get('signal')
-  return `${location.origin}${location.pathname}${q ? `?signal=${encodeURIComponent(q)}` : ''}#/join/${code}`
+  return `${location.origin}${location.pathname}${q ? `?signal=${encodeURIComponent(q)}` : ''}#/join/${code}${fp ? `/${fp}` : ''}`
 }
 export const hostPeerId = (code: string) => PREFIX + code.toLowerCase()
 
@@ -40,11 +42,15 @@ export class HostNet {
   onClose: (conn: Conn) => void = () => {}
   onStatus: (s: 'connecting' | 'ready' | 'error', detail?: string) => void = () => {}
   maxConnections = 80
+  /** proves to joining phones that we are the real host (see identity.ts) */
+  identity: Identity | null = null
+  private code = ''
   private checker: ReturnType<typeof setInterval> | null = null
 
   open(code: string): Promise<void> {
     return new Promise((resolve, reject) => {
       this.onStatus('connecting')
+      this.code = code
       const peer = new Peer(hostPeerId(code), peerOptions())
       this.peer = peer
       peer.on('open', () => {
@@ -81,8 +87,19 @@ export class HostNet {
     })
     dc.on('data', (d) => {
       conn.lastSeen = Date.now()
-      const msg = d as ClientMsg
-      if (msg && typeof msg === 'object' && 't' in msg) this.onMessage(conn, msg)
+      if (!isValidClientMsg(d)) return
+      if (d.t === 'auth') {
+        if (this.identity) {
+          const id = this.identity
+          id.sign(this.code, d.nonce).then((sig) => dc.open && dc.send({ t: 'auth-proof', pub: id.pub, sig } satisfies HostMsg))
+        }
+        return
+      }
+      try {
+        this.onMessage(conn, d)
+      } catch (err) {
+        console.warn('bad message from peer', err)
+      }
     })
     const gone = () => {
       if (this.conns.delete(conn.id)) this.onClose(conn)
@@ -104,8 +121,9 @@ export class HostNet {
     for (const c of this.conns.values()) if (now - c.lastSeen > 120000) c.close()
   }
 
-  broadcast(msg: HostMsg) {
-    for (const c of this.conns.values()) c.send(msg)
+  /** Send to every open connection, or only those accepted by `filter`. */
+  broadcast(msg: HostMsg, filter?: (c: Conn) => boolean) {
+    for (const c of this.conns.values()) if (!filter || filter(c)) c.send(msg)
   }
 
   destroy() {
@@ -128,7 +146,14 @@ export class ClientNet {
   /** called on every (re)connection so the caller can send hello */
   onOpen: () => void = () => {}
 
-  constructor(private code: string) {}
+  /** called when the host could not prove its identity; we stop for good */
+  onFail: (reason: string) => void = () => {}
+
+  /** fingerprint from the join link; when set the host must prove it holds the matching key */
+  constructor(
+    private code: string,
+    private fp?: string,
+  ) {}
 
   start() {
     this.connect()
@@ -150,12 +175,31 @@ export class ClientNet {
     const run = (peer: Peer) => {
       const dc = peer.connect(hostPeerId(this.code), { reliable: true })
       this.dc = dc
-      dc.on('open', () => {
+      let verified = !this.fp
+      const nonce = crypto.getRandomValues(new Uint8Array(16)).buffer as ArrayBuffer
+      const ready = () => {
         this.attempt = 0
         this.onStatus('open')
         this.onOpen()
+      }
+      dc.on('open', () => {
+        if (verified) return ready()
+        dc.send({ t: 'auth', nonce } satisfies ClientMsg)
+        // no valid proof in time: do not trust whoever answers
+        setTimeout(() => {
+          if (!verified && this.dc === dc && !this.dead) this.fail(dc)
+        }, 10000)
       })
-      dc.on('data', (d) => this.onMessage(d as HostMsg))
+      dc.on('data', async (d) => {
+        const m = d as HostMsg
+        if (verified) return this.onMessage(m)
+        if (!m || m.t !== 'auth-proof') return
+        if (await verifyHost(this.code, this.fp!, nonce, m.pub, m.sig)) {
+          if (verified || this.dc !== dc) return
+          verified = true
+          ready()
+        } else this.fail(dc)
+      })
       const lost = () => {
         if (this.dc === dc) {
           this.dc = null
@@ -179,6 +223,13 @@ export class ClientNet {
       peer.on('disconnected', () => !peer.destroyed && peer.reconnect())
     } else if (this.peer.open) run(this.peer)
     else this.peer.once('open', () => run(this.peer!))
+  }
+
+  private fail(dc: DataConnection) {
+    this.destroy()
+    dc.close()
+    this.onStatus('closed', 'host-unverified')
+    this.onFail('Could not verify this is the real host screen. Scan the QR code on the host screen again.')
   }
 
   private retry() {

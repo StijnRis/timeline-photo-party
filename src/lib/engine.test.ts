@@ -394,3 +394,110 @@ describe('stress: whole games with many players and photos', () => {
     })
   }
 })
+
+describe('versus mode', () => {
+  const at = (lat: number, lon: number) => ({ lat, lon })
+  const geo = (n: number, at0 = at(48.85, 2.35)) => Array.from({ length: n }, (_, i) => photo(`g${i}`, D(2015 + (i % 9), 1 + (i % 12), 1 + (i % 27)), { gps: at0 }))
+
+  it('no starting cards, closest pin wins the card', async () => {
+    const e = setup(3, geo(20), { gameMode: 'versus' })
+    expect(await begin(e)).toBe(true)
+    expect(e.players.every((p) => p.cards.length === 0)).toBe(true)
+    e.mapGuess('p0', at(40, 0))
+    e.mapGuess('p1', at(48.9, 2.3))
+    expect(e.phase).toBe('turn')
+    e.mapGuess('p2', at(-30, 100))
+    expect(e.phase).toBe('reveal')
+    expect(e.reveal?.map?.winnerId).toBe('p1')
+    expect(e.reveal?.cardsTo).toEqual(['p1'])
+    expect(e.player('p1')!.cards.length).toBe(1)
+  })
+
+  it('guesses are final and timeline actions are ignored', async () => {
+    const e = setup(2, geo(10), { gameMode: 'versus' })
+    await begin(e)
+    e.place('p0', 0)
+    e.lock('p0')
+    expect(e.phase).toBe('turn')
+    e.mapGuess('p0', at(0, 0))
+    e.mapGuess('p0', at(48.85, 2.35))
+    expect(e.mapGuesses.get('p0')).toEqual(at(0, 0))
+  })
+
+  it('nobody pinning gives no card', async () => {
+    const e = setup(2, geo(10), { gameMode: 'versus', turnSeconds: 5 })
+    await begin(e)
+    vi.advanceTimersByTime(5000)
+    expect(e.phase).toBe('reveal')
+    expect(e.reveal?.cardsTo).toEqual([])
+  })
+})
+
+describe('map mode (cards on your own map)', () => {
+  const at = (lat: number, lon: number) => ({ lat, lon })
+  const AMS = at(52.37, 4.9)
+  const BEL = at(50.85, 4.35)
+  // anchors are random, so give the active player known cards
+  async function ready(truth: { lat: number; lon: number }, challengeSeconds = 0) {
+    const photos = Array.from({ length: 12 }, (_, i) => photo(`m${i}`, D(2015 + i), { gps: truth }))
+    const e = setup(2, photos, { gameMode: 'map', challengeSeconds })
+    await begin(e)
+    const a = e.active!
+    a.cards = [
+      { id: 'au', date: 1, hasTime: true, gps: at(-33.9, 151.2) },
+      { id: 'us', date: 2, hasTime: true, gps: at(40.7, -74) },
+    ]
+    return { e, a }
+  }
+
+  it('anchors carry a location and no timeline is needed', async () => {
+    const e = setup(2, Array.from({ length: 10 }, (_, i) => photo(`m${i}`, D(2015 + i), { gps: AMS })), { gameMode: 'map' })
+    await begin(e)
+    expect(e.players.every((p) => p.cards.length === 1 && !!p.cards[0].gps)).toBe(true)
+  })
+
+  it('wins when the pin is closer than every card on the map', async () => {
+    const { e, a } = await ready(BEL)
+    e.mapGuess(a.id, AMS)
+    expect(e.phase).toBe('reveal')
+    expect(e.reveal?.correct).toBe(true)
+    expect(a.cards.length).toBe(3)
+  })
+
+  it('loses when an existing card is closer', async () => {
+    const { e, a } = await ready(at(45.4, -75.7)) // Ottawa: the New York card is closer than a Netherlands pin
+    e.mapGuess(a.id, AMS)
+    expect(e.reveal?.correct).toBe(false)
+    expect(a.cards.length).toBe(2)
+    expect(e.reveal?.cardsTo).toEqual([])
+  })
+
+  it('a challenger with a closer pin steals the card', async () => {
+    const { e, a } = await ready(at(45.4, -75.7), 10)
+    e.mapGuess(a.id, AMS)
+    expect(e.phase).toBe('challenge')
+    const other = e.players.find((p) => p.id !== a.id)!
+    e.mapGuess(other.id, at(45, -75))
+    expect(e.phase).toBe('reveal')
+    expect(e.reveal?.stolen).toBe(true)
+    expect(e.reveal?.cardsTo).toEqual([other.id])
+    expect(other.tokens).toBe(e.settings.tokens - 1)
+  })
+
+  it('running out of time without a pin loses the card', async () => {
+    const { e, a } = await ready(BEL)
+    vi.advanceTimersByTime(e.settings.turnSeconds * 1000)
+    expect(e.phase).toBe('reveal')
+    expect(e.reveal?.correct).toBe(false)
+    expect(a.cards.length).toBe(2)
+  })
+})
+
+describe('timeline mode', () => {
+  it('ignores map guesses', async () => {
+    const e = setup(2, many(10))
+    await begin(e)
+    e.mapGuess('p0', { lat: 1, lon: 1 })
+    expect(e.mapGuesses.size).toBe(0)
+  })
+})

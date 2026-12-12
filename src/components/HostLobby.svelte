@@ -1,14 +1,14 @@
 <script lang="ts">
   import { joinLink } from '../lib/net'
   import type { HostGame } from '../lib/host'
-  import type { PhotoMode } from '../lib/types'
+  import type { GameMode, PhotoMode } from '../lib/types'
   import { fmtMonth } from '../lib/format'
   import Qr from './Qr.svelte'
 
   let { game }: { game: HostGame } = $props()
   const ui = game.ui
   const s = $derived($ui.snap.settings)
-  const joinUrl = $derived(joinLink(game.code))
+  const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
   let copied = $state(false)
   const players = $derived($ui.snap.players.filter((p) => p.role === 'player' && !p.pending))
   const audience = $derived($ui.snap.players.filter((p) => p.role === 'audience' && !p.pending))
@@ -58,7 +58,7 @@
   <div class="panel row" style="gap:1.5rem">
     <Qr text={joinUrl} size={200} />
     <div class="col grow">
-      <div class="muted">Scan the code, or open this page and enter the room code</div>
+      <div class="muted">Scan the code, or go to this page and enter the room code (scanning also verifies this screen)</div>
       <div class="code" style="font-size:3.2rem">{game.code}</div>
       <div class="row">
         <button class="ghost small" onclick={copy}>{copied ? '✓ Copied' : 'Copy join link'}</button>
@@ -174,6 +174,15 @@
     <fieldset>
       <legend>🎮 Rules</legend>
       <div class="grid">
+        <div class="field wide">
+          <label for="gm">Game mode</label>
+          <select id="gm" value={s.gameMode} onchange={(e) => game.setSettings({ gameMode: (e.target as HTMLSelectElement).value as GameMode })}>
+            <option value="timeline">🗓️ Timeline: place the photo by date</option>
+            <option value="map">📍 Map: your cards sit on a map, pin the new one closer than all of them</option>
+            <option value="versus">📍 Map versus: everybody pins at once, closest wins</option>
+          </select>
+          {#if s.gameMode !== 'timeline'}<small>Map modes only use photos with GPS location data (EXIF). Photos without one are skipped.</small>{/if}
+        </div>
         <div class="field wide">
           <label for="mode">Which photos does a player get?</label>
           <select id="mode" value={s.photoMode} onchange={(e) => game.setSettings({ photoMode: (e.target as HTMLSelectElement).value as PhotoMode })}>

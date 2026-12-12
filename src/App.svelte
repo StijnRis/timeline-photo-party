@@ -7,9 +7,9 @@
   function parse(h: string) {
     const [path] = h.replace(/^#\/?/, '').split('?')
     const parts = path.split('/').filter(Boolean)
-    if (parts[0] === 'host') return { page: 'host' as const, code: '' }
-    if (parts[0] === 'join' && parts[1]) return { page: 'play' as const, code: normalizeCode(parts[1]) }
-    return { page: 'home' as const, code: '' }
+    if (parts[0] === 'host') return { page: 'host' as const, code: '', fp: '' }
+    if (parts[0] === 'join' && parts[1]) return { page: 'play' as const, code: normalizeCode(parts[1]), fp: parts[2] ?? '' }
+    return { page: 'home' as const, code: '', fp: '' }
   }
   let route = $state(parse(location.hash))
   $effect(() => {
@@ -22,7 +22,7 @@
 {#if route.page === 'host'}
   <Host />
 {:else if route.page === 'play'}
-  {#key route.code}<Play code={route.code} />{/key}
+  {#key route.code + route.fp}<Play code={route.code} fp={route.fp} />{/key}
 {:else}
   <Home />
 {/if}

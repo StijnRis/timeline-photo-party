@@ -1,10 +1,12 @@
 import { writable, get, type Writable } from 'svelte/store'
 import { Engine, type Photo } from './engine'
 import { HostNet, type Conn } from './net'
+import { createIdentity } from './identity'
 import { cachedAnalysis, IMAGE_RE, resizeToJpeg, type Analysis } from './analyze'
 import { loadHuman, similarity } from './faces'
 import { matchPeople, selectPhotos, type Candidate } from './selection'
 import { randomId, randomRoomCode } from './format'
+import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
 import { computeStats, type PhotoStats } from './stats'
 import { DEFAULT_SETTINGS, type ClientMsg, type MetaItem, type Settings, type Snapshot } from './types'
 
@@ -41,6 +43,8 @@ export interface HostUi {
   facesReady: boolean | null
   stats: PhotoStats
   log: LogEntry[]
+  /** host key fingerprint, part of the join link; null until generated */
+  fp: string | null
 }
 
 export interface LogEntry {
@@ -55,6 +59,7 @@ interface MetaPhoto {
   clientId: string
   date: number
   hasTime: boolean
+  gps: { lat: number; lon: number } | null
   hash: string
   sharp: number
   w: number
@@ -90,6 +95,7 @@ export class HostGame {
   private metas: MetaPhoto[] = []
   private fetches = new Map<string, Promise<Blob>>()
   private waiters = new Map<string, { resolve: (b: Blob) => void; reject: (e: Error) => void; ownerId: string; clientId: string; timer: ReturnType<typeof setTimeout> }>()
+  private badPasswords: number[] = []
   private stale = new Set<string>()
   private liveness: ReturnType<typeof setInterval> | null = null
   private statsTimer: ReturnType<typeof setTimeout> | null = null
@@ -118,6 +124,7 @@ export class HostGame {
       facesReady: null,
       stats: computeStats([]),
       log: [],
+      fp: null,
     })
     this.engine.onChange = () => this.scheduleSync()
   }
@@ -138,6 +145,9 @@ export class HostGame {
         this.log('warn', `${this.engine.player(pid)?.name ?? 'A player'} disconnected`)
       }
     }
+    const identity = await createIdentity()
+    this.net.identity = identity
+    this.patch({ fp: identity.fp })
     await this.net.open(this.code)
     this.liveness = setInterval(() => this.checkLiveness(), 3000)
     this.requestWakeLock()
@@ -178,7 +188,8 @@ export class HostGame {
     const avatars: Record<string, string> = {}
     for (const p of this.engine.players) if (p.avatar) avatars[p.id] = p.avatar
     this.patch({ snap, at: performance.now(), avatars, playerPhotos: this.metas.length })
-    this.net.broadcast({ t: 'snap', snap })
+    // only to peers that joined (passed hello and any password); never include the password
+    this.net.broadcast({ t: 'snap', snap: publicSnapshot(snap) }, (c) => this.playerByConn.has(c.id))
     this.syncUrls()
   }
 
@@ -270,6 +281,7 @@ export class HostGame {
   }
 
   private onMessage(conn: Conn, msg: ClientMsg) {
+    if (!isValidClientMsg(msg)) return
     const pid0 = this.playerByConn.get(conn.id)
     if (pid0 && this.stale.delete(pid0)) {
       this.engine.setConnected(pid0, true)
@@ -298,6 +310,9 @@ export class HostGame {
         break
       case 'place':
         e.place(pid, msg.slot)
+        break
+      case 'mapguess':
+        e.mapGuess(pid, { lat: msg.lat, lon: msg.lon })
         break
       case 'lock':
         e.lock(pid)
@@ -342,11 +357,21 @@ export class HostGame {
       for (const w of this.waiters.values()) if (w.ownerId === existing.id) conn.send({ t: 'want', id: w.clientId })
       if (existing.pending) conn.send({ t: 'pending' })
       else conn.send({ t: 'welcome', playerId: existing.id, token: existing.token, role: existing.role, have: this.havePhotos(existing.id), started: e.locked })
-      conn.send({ t: 'snap', snap: e.snapshot() })
+      conn.send({ t: 'snap', snap: publicSnapshot(e.snapshot()) })
       return
     }
+    // one player per connection; a second hello without a valid token is ignored
+    if (this.playerByConn.has(conn.id)) return
     const s = e.settings
-    if (s.password && msg.password !== s.password) return this.deny(conn, 'Wrong password.')
+    if (s.password) {
+      const now = Date.now()
+      this.badPasswords = this.badPasswords.filter((t) => now - t < 60_000)
+      if (this.badPasswords.length >= 5) return this.deny(conn, 'Too many wrong passwords. Try again in a minute.')
+      if (!safeEqual(msg.password, s.password)) {
+        this.badPasswords.push(now)
+        return this.deny(conn, 'Wrong password.')
+      }
+    }
     let role = msg.role
     if (role === 'audience' && !s.allowAudience) return this.deny(conn, 'This room does not allow spectators.')
     if (role === 'player' && e.locked) role = s.allowAudience ? 'audience' : role
@@ -393,6 +418,7 @@ export class HostGame {
         clientId: it.id,
         date: it.date,
         hasTime: it.hasTime && it.dateSource === 'exif',
+        gps: it.gps ?? null,
         hash: String(it.hash ?? '').slice(0, 16),
         sharp: Number(it.sharp) || 0,
         w: Number(it.w) || 0,
@@ -543,10 +569,13 @@ export class HostGame {
       const thr = e.settings.faceThreshold
       const people = (faces: Float32Array[]) => (h ? matchPeople(faces, roster, similarity, thr) : [])
 
+      // map modes need a location: photos without GPS metadata cannot be played
+      const needGps = !e.usesTimeline
       const makers = new Map<string, () => Photo>()
       const cands: Candidate[] = []
+      const totalFound = this.metas.length + this.library.length
       for (const m of this.metas) {
-        if (!e.player(m.ownerId)) continue
+        if (!e.player(m.ownerId) || (needGps && !m.gps)) continue
         const ppl = people(m.faces)
         cands.push({ id: m.id, date: m.date, hash: m.hash, sharp: m.sharp, w: m.w, h: m.h, people: ppl, owner: m.ownerId })
         makers.set(m.id, () => ({
@@ -554,6 +583,7 @@ export class HostGame {
           clientId: m.clientId,
           date: m.date,
           hasTime: m.hasTime,
+          gps: m.gps,
           ownerId: m.ownerId,
           faces: m.faces,
           people: ppl,
@@ -562,6 +592,7 @@ export class HostGame {
         }))
       }
       this.library.forEach((it, i) => {
+        if (needGps && !it.a.gps) return
         const id = `lib-${i}`
         const ppl = people(it.a.faces)
         cands.push({ id, date: it.a.date, hash: it.a.hash, sharp: it.a.sharp, w: it.a.w, h: it.a.h, people: ppl, owner: 'library' })
@@ -570,6 +601,7 @@ export class HostGame {
           id,
           date: it.a.date as number,
           hasTime: it.a.hasTime,
+          gps: it.a.gps ?? null,
           ownerId: null,
           faces: it.a.faces,
           people: ppl,
@@ -583,6 +615,7 @@ export class HostGame {
           thumb: () => resizeToJpeg(it.file, 320, 0.7),
         }))
       })
+      if (!cands.length && needGps && totalFound) return this.fail(`None of the ${totalFound} photos has a location (GPS). Switch to timeline mode or use photos with location tags.`)
       if (!cands.length) return this.fail('No photos yet. Load a photo folder or let players share photos.')
       const owners = new Set(cands.map((c) => c.owner)).size
       const count = e.settings.deckSize
@@ -596,7 +629,7 @@ export class HostGame {
       e.deck = []
       e.addToDeck(deck)
       this.log('info', `Deck ready: ${deck.length} photos picked from ${cands.length} shared (${deck.filter((d) => d.ownerId).length} on phones, ${deck.filter((d) => !d.ownerId).length} from the folder)`)
-      if (!e.start()) return this.fail(`Not enough usable photos (${deck.length}). Need at least ${seated.length * e.settings.startingCards + 1}. Photos without a date, tiny, blurry or duplicate ones are skipped.`)
+      if (!e.start()) return this.fail(`Not enough usable photos (${deck.length}). Need at least ${seated.length * (e.versus ? 0 : e.settings.startingCards) + 1}${needGps ? ' with a location' : ''}. Photos without a date, tiny, blurry or duplicate ones are skipped.`)
       this.sync()
       return true
     } finally {

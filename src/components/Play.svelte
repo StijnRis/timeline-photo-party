@@ -8,8 +8,8 @@
   import Controller from './Controller.svelte'
   import Uploader from './Uploader.svelte'
 
-  let { code }: { code: string } = $props()
-  const game = new ClientGame(code)
+  let { code, fp = '' }: { code: string; fp?: string } = $props()
+  const game = new ClientGame(code, fp || undefined)
   const ui = game.ui
   const lib = new PhoneLibrary()
 

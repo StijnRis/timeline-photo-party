@@ -5,6 +5,8 @@
   let { game, lib }: { game: ClientGame; lib: PhoneLibrary } = $props()
   const st = lib.state
   const ui = game.ui
+  const needGps = $derived($ui.snap?.settings.gameMode !== undefined && $ui.snap.settings.gameMode !== 'timeline')
+  $effect(() => { lib.needGps = needGps })
 
   function pick(e: Event) {
     const files = Array.from((e.target as HTMLInputElement).files ?? [])
@@ -26,6 +28,11 @@
     Add as many photos as you like, from your <b>camera roll</b> (photos saved from WhatsApp or Instagram have no date). Your phone checks the date,
     sharpness and faces and tells the host screen. The host then picks a varied set, and <b>only the photos that get played</b> are sent over, one at a time.
   </p>
+  {#if needGps}
+    <p class="muted" style="margin:0">
+      📍 This game uses a map: only photos with a <b>location</b> work. Turn on location tagging in your camera app; photos without one are left out.
+    </p>
+  {/if}
 
   <label class="btn pink" style="cursor:pointer">
     🖼️ {$st.stored ? 'Add more photos' : 'Choose photos'}

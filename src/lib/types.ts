@@ -1,6 +1,19 @@
 export type PhotoMode = 'mixed' | 'never-self' | 'always-self'
 
+/**
+ * timeline: place the photo on your timeline by date.
+ * map: your cards sit on a map; your pin must be closer to the real spot than all of them.
+ * versus: everybody pins at once and the closest pin wins the card.
+ */
+export type GameMode = 'timeline' | 'map' | 'versus'
+
+export interface LatLon {
+  lat: number
+  lon: number
+}
+
 export interface Settings {
+  gameMode: GameMode
   cardsToWin: number
   startingCards: number
   turnSeconds: number
@@ -19,6 +32,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  gameMode: 'timeline',
   cardsToWin: 10,
   startingCards: 1,
   turnSeconds: 30,
@@ -49,6 +63,8 @@ export interface CardPub {
   id: string
   date: number
   hasTime: boolean
+  /** where the photo was taken (map modes) */
+  gps?: LatLon | null
 }
 
 export interface PlayerPub {
@@ -62,6 +78,14 @@ export interface PlayerPub {
   pending: boolean
 }
 
+export interface MapReveal extends LatLon {
+  /** every guess, closest first */
+  guesses: { id: string; lat: number; lon: number; km: number }[]
+  winnerId: string | null
+  /** map mode: distance of the closest card the player already had (the pin had to beat it) */
+  nearestCardKm: number | null
+}
+
 export interface RevealPub {
   photoId: string
   date: number
@@ -73,6 +97,9 @@ export interface RevealPub {
   faces: string[]
   ownerId: string | null
   slot: number | null
+  /** everybody who received the card (timeline winner and/or closest pin) */
+  cardsTo: string[]
+  map: MapReveal | null
   challengerResults: { id: string; slot: number; correct: boolean }[]
 }
 
@@ -101,6 +128,10 @@ export interface Snapshot {
     /** ms until current timer ends (null = no timer) */
     timerMs: number | null
     challenges: { id: string; slot: number }[]
+    /** versus: players that locked in a map guess (the guess itself stays secret) */
+    guessed: string[]
+    /** map: the active player's locked pin */
+    pin: LatLon | null
     votes: number[]
   }
   reveal: RevealPub | null
@@ -116,6 +147,8 @@ export interface MetaItem {
   date: number
   hasTime: boolean
   dateSource: 'exif' | 'manual' | 'file'
+  /** where it was taken (EXIF GPS), needed for the map modes */
+  gps?: LatLon | null
   hash: string
   sharp: number
   w: number
@@ -133,14 +166,17 @@ export type ClientMsg =
   | { t: 'photo-data'; id: string; data: ArrayBuffer }
   | { t: 'photo-missing'; id: string }
   | { t: 'place'; slot: number }
+  | { t: 'mapguess'; lat: number; lon: number }
   | { t: 'lock' }
   | { t: 'challenge'; slot: number }
   | { t: 'vote'; slot: number }
   | { t: 'react'; emoji: string }
   | { t: 'guess'; year: number }
   | { t: 'ping' }
+  | { t: 'auth'; nonce: ArrayBuffer }
 
 export type HostMsg =
+  | { t: 'auth-proof'; pub: ArrayBuffer; sig: ArrayBuffer }
   | { t: 'welcome'; playerId: string; token: string; role: Role; have: string[]; started: boolean }
   | { t: 'pending' }
   | { t: 'denied'; reason: string }
