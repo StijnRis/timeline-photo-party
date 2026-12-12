@@ -44,7 +44,7 @@ Map modes only use photos with GPS location data in their EXIF. Phones leave out
 5. **Challenge / steal**: after someone locks in, others can spend a token to pick a different gap. If the active player was wrong and a challenger was right, the challenger steals the card.
 6. First to N cards wins (default 10). A tie goes to a **lightning round**: everyone tied guesses the year, closest wins.
 
-Settings (lobby, grouped into Rules / Photos / Room): which photos you get (**mix**, **never my own**, **always photos I'm in**), cards to win, timers, tokens, starting cards, how close in date a photo may be to cards you already have, number of photos in the game, face-match threshold, password, approval of join requests, spectators on/off. The host can **pause** at any time (button or `P`).
+Settings (lobby, grouped into Rules / Photos / Room): which photos you get (**mix**, **never my own**, **always photos I'm in**), cards to win, timers, tokens, starting cards, how close in date a photo may be to cards you already have, number of photos in the game, face-match threshold, password, approval of join requests, spectators on/off (spectators can share photos too). The host can **pause** at any time (button or `P`).
 
 ## Photos
 

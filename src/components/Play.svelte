@@ -223,7 +223,7 @@
         Reconnecting…{#if $ui.error}
           {$ui.error}{/if}
       </div>{/if}
-    {#if snap && snap.phase === 'lobby' && !snap.preparing && $ui.me.role === 'player'}
+    {#if snap && snap.phase === 'lobby' && !snap.preparing}
       <div class="row center" style="justify-content:center;gap:.5rem">
         <button class="small" class:ghost={tab !== 'photos'} onclick={() => (tab = 'photos')}>My photos</button>
         <button class="small" class:ghost={tab !== 'game'} onclick={() => (tab = 'game')}>Lobby</button>

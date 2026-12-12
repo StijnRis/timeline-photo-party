@@ -115,7 +115,7 @@
       </label>
       <label class="field check">
         <input type="checkbox" checked={s.allowAudience} onchange={(e) => game.setSettings({ allowAudience: (e.target as HTMLInputElement).checked })} />
-        <span>Allow spectators<small>They can vote and react.</small></span>
+        <span>Allow spectators<small>They can vote, react and share photos.</small></span>
       </label>
       <div class="field">
         <label for="pw">Room password</label><input

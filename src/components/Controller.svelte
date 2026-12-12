@@ -116,7 +116,7 @@
       <div class="panel center col" style="margin:auto 0">
         <div style="font-size:2.6rem">🎉</div>
         <h2>You’re in!</h2>
-        <p class="muted">{isAudience ? 'Waiting for the game to start. You can vote and react.' : 'Waiting for the host to start the game.'}</p>
+        <p class="muted">{isAudience ? 'Waiting for the game to start. You can vote, react and share photos.' : 'Waiting for the host to start the game.'}</p>
       </div>
     {:else if snap.phase === 'finished'}
       <div class="panel center col">
