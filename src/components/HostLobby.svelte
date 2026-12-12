@@ -7,6 +7,7 @@
   import SettingsForm from './SettingsForm.svelte'
 
   let { game }: { game: HostGame } = $props()
+  // svelte-ignore state_referenced_locally
   const ui = game.ui
   const s = $derived($ui.snap.settings)
   const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))

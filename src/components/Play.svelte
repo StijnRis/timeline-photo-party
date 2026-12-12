@@ -9,6 +9,7 @@
   import Uploader from './Uploader.svelte'
 
   let { code, fp = '' }: { code: string; fp?: string } = $props()
+  // svelte-ignore state_referenced_locally
   const game = new ClientGame(code, fp || undefined)
   const ui = game.ui
   const lib = new PhoneLibrary()

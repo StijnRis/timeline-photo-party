@@ -3,7 +3,9 @@
   import type { PhoneLibrary } from '../lib/phone'
 
   let { game, lib }: { game: ClientGame; lib: PhoneLibrary } = $props()
+  // svelte-ignore state_referenced_locally
   const st = lib.state
+  // svelte-ignore state_referenced_locally
   const ui = game.ui
   const needGps = $derived($ui.snap?.settings.gameMode !== undefined && $ui.snap.settings.gameMode !== 'timeline')
   $effect(() => { lib.needGps = needGps })
