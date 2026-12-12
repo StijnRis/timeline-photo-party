@@ -14,6 +14,8 @@ export interface Candidate {
   h: number
   /** ids of people recognised in the photo (may be empty) */
   people: string[]
+  /** who shared it (a player id, or 'library'); used to keep contributions balanced */
+  owner?: string
 }
 
 export interface SelectOptions {
@@ -26,6 +28,8 @@ export interface SelectOptions {
   /** people that should be covered */
   people?: string[]
   rng?: () => number
+  /** cap on photos taken from any one owner so one person with 3000 photos doesn't dominate */
+  maxPerOwner?: number
 }
 
 export function hamming(a: string, b: string): number {
@@ -62,16 +66,34 @@ export function filterCandidates(items: Candidate[], o: SelectOptions): Candidat
   const minSharp = o.minSharp ?? 6
   const dup = o.dupDistance ?? 6
   const ok = items.filter((c) => c.date != null && c.w * c.h >= minPixels && c.sharp >= minSharp)
-  // keep the sharpest of each near-duplicate group
+  // keep the sharpest of each near-duplicate group (hashes as two 32-bit ints for speed)
+  const parts = new Map<string, [number, number]>()
+  const split = (h: string): [number, number] => {
+    let v = parts.get(h)
+    if (!v) {
+      v = [parseInt(h.slice(0, 8) || '0', 16) | 0, parseInt(h.slice(8, 16) || '0', 16) | 0]
+      parts.set(h, v)
+    }
+    return v
+  }
+  const pop = (x: number) => {
+    x -= (x >>> 1) & 0x55555555
+    x = (x & 0x33333333) + ((x >>> 2) & 0x33333333)
+    return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24
+  }
+  const dist = (a: string, b: string) => {
+    const x = split(a)
+    const y = split(b)
+    return pop(x[0] ^ y[0]) + pop(x[1] ^ y[1])
+  }
   const bySharp = ok.slice().sort((a, b) => b.sharp - a.sharp)
   const kept: Candidate[] = []
   for (const c of bySharp) {
-    const isDup = kept.some(
-      (k) =>
-        hamming(k.hash, c.hash) <= dup ||
-        // burst shots: taken within 5 seconds and visually similar-ish
-        (Math.abs((k.date as number) - (c.date as number)) < 5000 && hamming(k.hash, c.hash) <= dup * 3),
-    )
+    const isDup = kept.some((k) => {
+      const d = dist(k.hash, c.hash)
+      // burst shots: taken within 5 seconds and visually similar-ish
+      return d <= dup || (d <= dup * 3 && Math.abs((k.date as number) - (c.date as number)) < 5000)
+    })
     if (!isDup) kept.push(c)
   }
   return kept
@@ -84,8 +106,19 @@ export function filterCandidates(items: Candidate[], o: SelectOptions): Candidat
  */
 export function selectPhotos(items: Candidate[], o: SelectOptions): Candidate[] {
   const rng = o.rng ?? Math.random
-  const pool = filterCandidates(items, o)
+  let pool = filterCandidates(items, o)
   if (pool.length <= o.count) return pool
+  if (o.maxPerOwner) {
+    // only trim when there is more than we need, so small contributors are never cut
+    const seen = new Map<string, number>()
+    const trimmed = shuffle(pool, rng).filter((c) => {
+      const k = c.owner ?? ''
+      const n = (seen.get(k) ?? 0) + 1
+      seen.set(k, n)
+      return n <= (o.maxPerOwner as number)
+    })
+    if (trimmed.length >= o.count) pool = trimmed
+  }
 
   const chosen = new Map<string, Candidate>()
   const people = o.people ?? []

@@ -3,3 +3,4 @@ dist
 public/models
 *.log
 .DS_Store
+e2e/out

@@ -28,6 +28,7 @@ export class ClientGame {
   net: ClientNet
   ui: Writable<ClientUi>
   onWelcome: (m: Extract<HostMsg, { t: 'welcome' }>) => void = () => {}
+  onWant: (id: string) => void = () => {}
   private info: JoinInfo | null = null
   private tokenKey: string
 
@@ -93,6 +94,11 @@ export class ClientGame {
     this.net.send(msg)
   }
 
+  /** keep-alive; call from long-running work so the host does not think we left */
+  ping() {
+    this.net.send({ t: 'ping' })
+  }
+
   private onMessage(m: HostMsg) {
     switch (m.t) {
       case 'welcome':
@@ -115,8 +121,11 @@ export class ClientGame {
       case 'snap':
         this.patch({ snap: m.snap, at: performance.now() })
         break
-      case 'photo-ack':
-        this.ui.update((u) => (u.acked.includes(m.id) ? u : { ...u, acked: [...u.acked, m.id] }))
+      case 'meta-ack':
+        this.ui.update((u) => ({ ...u, acked: [...new Set([...u.acked, ...m.ids])] }))
+        break
+      case 'want':
+        this.onWant(m.id)
         break
     }
   }

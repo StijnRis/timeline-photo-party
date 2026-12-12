@@ -1,13 +1,13 @@
 <script lang="ts">
   /** Counts down from `ms` measured at `at` (performance.now()). */
-  let { ms, at, total = null }: { ms: number | null; at: number; total?: number | null } = $props()
+  let { ms, at, total = null, paused = false }: { ms: number | null; at: number; total?: number | null; paused?: boolean } = $props()
   let left = $state<number | null>(null)
   $effect(() => {
     if (ms == null) {
       left = null
       return
     }
-    const tick = () => (left = Math.max(0, ms - (performance.now() - at)))
+    const tick = () => (left = paused ? ms : Math.max(0, ms - (performance.now() - at)))
     tick()
     const i = setInterval(tick, 100)
     return () => clearInterval(i)

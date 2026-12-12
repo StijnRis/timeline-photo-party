@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { ClientGame } from '../lib/client'
+  import { PhoneLibrary } from '../lib/phone'
   import type { Role } from '../lib/types'
   import { avatarFrom, imageEmbeddings } from '../lib/analyze'
   import { loadHuman } from '../lib/faces'
@@ -10,48 +11,96 @@
   let { code }: { code: string } = $props()
   const game = new ClientGame(code)
   const ui = game.ui
+  const lib = new PhoneLibrary()
+
+  const SELFIE_STEPS = ['Look straight at the camera', 'Smile or pull a face 😄', 'Turn your head a little to the side']
+  const NEEDED = 3
 
   let name = $state(localStorage.getItem('tpp-name') ?? '')
   let role = $state<Role>('player')
   let password = $state('')
+  // one entry per selfie: preview + embedding (null when no face model / no face found)
+  let selfies = $state<({ url: string; emb: Float32Array | null; ok: boolean } | null)[]>([null, null, null])
   let avatar = $state<string | null>(null)
-  let selfie = $state<Float32Array[]>([])
   let selfieBusy = $state(false)
   let selfieNote = $state('')
+  let faceModel = $state<boolean | null>(null)
   let tab = $state<'photos' | 'game'>('photos')
 
+  let skipFaces = $state(false)
+  const filled = $derived(selfies.filter((s) => s).length)
+  const taken = $derived(selfies.filter((s) => s?.ok || (skipFaces && s)).length)
+  const nextSlot = $derived(selfies.findIndex((s) => !(s?.ok || (skipFaces && s))))
+  const embeddings = $derived(selfies.flatMap((s) => (s?.emb ? [s.emb] : [])))
+  const selfiesDone = $derived(taken >= NEEDED)
+  const hadFailure = $derived(selfies.some((s) => s && !s.ok))
+
+  function sendFaces() {
+    if (embeddings.length) game.send({ t: 'faces', embeddings: embeddings.map((f) => f.buffer.slice(0) as ArrayBuffer) })
+  }
+
   onMount(() => {
-    game.onWelcome = () => {
-      if (selfie.length) game.send({ t: 'faces', embeddings: selfie.map((f) => f.buffer.slice(0) as ArrayBuffer) })
+    game.onWelcome = (m) => {
+      lib.markHave(m.have)
+      sendFaces()
+      lib.resend(game)
     }
+    game.onWant = (id) => lib.provide(game, id)
     game.start()
-    return () => game.destroy()
+    // keep the phone awake while playing: a sleeping phone drops the connection
+    let wake: { release(): Promise<void> } | null = null
+    const grab = async () => {
+      try {
+        wake = await (navigator as any).wakeLock?.request('screen')
+      } catch {
+        /* not supported */
+      }
+    }
+    grab()
+    const vis = () => document.visibilityState === 'visible' && grab()
+    document.addEventListener('visibilitychange', vis)
+    return () => {
+      document.removeEventListener('visibilitychange', vis)
+      wake?.release().catch(() => {})
+      game.destroy()
+    }
   })
 
-  async function onSelfie(e: Event) {
+  // keep the phone-library counters in sync with host acknowledgements
+  $effect(() => {
+    lib.ack($ui.acked)
+  })
+
+  async function onSelfie(e: Event, slot: number) {
     const file = (e.target as HTMLInputElement).files?.[0]
+    ;(e.target as HTMLInputElement).value = ''
     if (!file) return
     selfieBusy = true
     selfieNote = 'Looking at your face…'
     try {
       const bmp = await createImageBitmap(file, { resizeWidth: 480 })
-      avatar = await avatarFrom(bmp)
+      const preview = await avatarFrom(bmp, 160)
+      if (slot === 0 || !avatar) avatar = await avatarFrom(bmp, 96)
       bmp.close()
       const h = await loadHuman((s) => (selfieNote = s))
+      faceModel = !!h
       if (!h) {
-        selfieNote = 'Face recognition is not available on this device. You can still play.'
+        selfies[slot] = { url: preview, emb: null, ok: true }
+        selfieNote = 'Face recognition is not available on this device, you can still play.'
       } else {
         const emb = await imageEmbeddings(file)
         if (emb[0]) {
-          selfie = [...selfie, emb[0]].slice(-3)
-          selfieNote = `✓ Got it (${selfie.length}/3). A second selfie makes matching more reliable.`
-        } else selfieNote = 'No face found. Try again with good light, facing the camera.'
+          selfies[slot] = { url: preview, emb: emb[0], ok: true }
+          selfieNote = ''
+        } else {
+          selfies[slot] = { url: preview, emb: null, ok: false }
+          selfieNote = 'No face found in that one. Try again facing the light, a bit closer.'
+        }
       }
-    } catch (err) {
-      selfieNote = 'Could not read that photo.'
+    } catch {
+      selfieNote = 'Could not read that photo, try again.'
     } finally {
       selfieBusy = false
-      ;(e.target as HTMLInputElement).value = ''
     }
   }
 
@@ -59,7 +108,7 @@
     e.preventDefault()
     localStorage.setItem('tpp-name', name)
     game.join({ name: name.trim(), role, password, avatar })
-    if (selfie.length) game.send({ t: 'faces', embeddings: selfie.map((f) => f.buffer.slice(0) as ArrayBuffer) })
+    sendFaces()
   }
 </script>
 
@@ -97,17 +146,26 @@
         </div>
         {#if role === 'player'}
           <div class="col">
-            <label for="selfie">Take a selfie. It is used to recognise you in photos so you can get photos you’re in (or never get them).</label>
-            <div class="row">
-              {#if avatar}<img class="avatar lg" src={avatar} alt="Your selfie" />{/if}
-              <label class="btn pink" style="cursor:pointer">
-                {avatar ? '📷 Retake / add another' : '🤳 Take selfie'}
-                <input id="selfie" type="file" accept="image/*" capture="user" style="display:none" onchange={onSelfie} disabled={selfieBusy} />
-              </label>
+            <b>Take 3 selfies</b>
+            <div class="muted" style="font-size:.85rem">
+              We use them to recognise you in photos, so you can get photos you’re in (or never get them). Three different ones make it much more reliable.
             </div>
+            <div class="row" style="gap:.6rem;flex-wrap:nowrap">
+              {#each selfies as s, i}
+                <label class="selfie" class:ok={s?.ok} class:bad={s && !s.ok} class:next={i === nextSlot}>
+                  {#if s}<img src={s.url} alt="Selfie {i + 1}" />{:else}<span>🤳</span>{/if}
+                  <small>{i + 1}</small>
+                  <input type="file" accept="image/*" capture="user" style="display:none" onchange={(e) => onSelfie(e, i)} disabled={selfieBusy} />
+                </label>
+              {/each}
+            </div>
+            {#if nextSlot >= 0}<div style="color:var(--yellow)">Selfie {nextSlot + 1}: {SELFIE_STEPS[nextSlot]}. Tap the highlighted frame.</div>{:else}<div style="color:var(--green)">✓ All three done. Tap a frame to retake one.</div>{/if}
             {#if selfieNote}<div class="muted" style="font-size:.85rem">{selfieNote}</div>{/if}
+            {#if hadFailure && !skipFaces && filled >= 1}
+              <button type="button" class="ghost small" onclick={() => (skipFaces = true)}>Face not found? Continue without face recognition</button>
+            {/if}
             <div class="muted" style="font-size:.78rem">
-              Your face is analysed on this phone. Only a list of numbers (not the picture) goes to the host screen, and it is forgotten when the game ends.
+              Your face is analysed on this phone. Only a list of numbers (not the pictures) goes to the host screen, and it is forgotten when the game ends.
             </div>
           </div>
         {/if}
@@ -116,7 +174,7 @@
           <input id="pw" bind:value={password} placeholder="optional" autocomplete="off" />
         </div>
       </div>
-      <button class="pink big" disabled={!name.trim() || selfieBusy}>Join</button>
+      <button class="pink big" disabled={!name.trim() || selfieBusy || (role === 'player' && !selfiesDone)}>{role === 'player' && !selfiesDone ? `Take ${NEEDED - taken} more selfie${NEEDED - taken === 1 ? '' : 's'} to join` : 'Join'}</button>
       {#if !$ui.online}<div class="err center">Connection lost, reconnecting…</div>{/if}
     </form>
   {:else if $ui.stage === 'joined' && $ui.me}
@@ -128,7 +186,7 @@
         <button class="small" class:ghost={tab !== 'game'} onclick={() => (tab = 'game')}>Lobby</button>
       </div>
       {#if tab === 'photos'}
-        <Uploader {game} {selfie} />
+        <Uploader {game} {lib} />
       {:else}
         <Controller {game} />
       {/if}
@@ -137,3 +195,12 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  .selfie { position: relative; flex: 1; aspect-ratio: 1; border-radius: 16px; border: 2px dashed var(--line); display: grid; place-items: center; overflow: hidden; cursor: pointer; font-size: 2rem; background: var(--bg2); }
+  .selfie img { width: 100%; height: 100%; object-fit: cover; }
+  .selfie.ok { border: 3px solid var(--green); }
+  .selfie.bad { border: 3px solid var(--red); }
+  .selfie.next { border-color: var(--yellow); box-shadow: 0 0 0 3px color-mix(in srgb, var(--yellow) 35%, transparent); }
+  .selfie small { position: absolute; top: 4px; left: 8px; font-size: .8rem; font-weight: 800; color: #fff; text-shadow: 0 1px 3px #000; }
+</style>

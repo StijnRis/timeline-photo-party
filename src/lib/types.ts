@@ -9,9 +9,9 @@ export interface Settings {
   photoMode: PhotoMode
   /** Avoid showing photos taken within this many days of a card already on the timeline. */
   minGapDays: number
-  photosPerPlayer: number
   faceThreshold: number
-  libraryDeckSize: number
+  /** how many photos are drawn into the game from everything that was shared */
+  deckSize: number
   allowFileDates: boolean
   allowAudience: boolean
   requireApproval: boolean
@@ -26,9 +26,8 @@ export const DEFAULT_SETTINGS: Settings = {
   tokens: 2,
   photoMode: 'mixed',
   minGapDays: 2,
-  photosPerPlayer: 10,
-  faceThreshold: 0.55,
-  libraryDeckSize: 200,
+  faceThreshold: 0.5,
+  deckSize: 150,
   allowFileDates: false,
   allowAudience: true,
   requireApproval: true,
@@ -90,6 +89,10 @@ export interface Snapshot {
   settings: Settings
   players: PlayerPub[]
   deckRemaining: number
+  paused: boolean
+  /** the photo for this turn is being fetched from a phone / disk */
+  loading: boolean
+  loadError: string | null
   turn: null | {
     n: number
     activeId: string
@@ -108,11 +111,27 @@ export interface Snapshot {
 
 // ---- wire protocol -------------------------------------------------------
 
+export interface MetaItem {
+  id: string
+  date: number
+  hasTime: boolean
+  dateSource: 'exif' | 'manual' | 'file'
+  hash: string
+  sharp: number
+  w: number
+  h: number
+  faces: ArrayBuffer[]
+  /** tiny JPEG preview (about 256 px) */
+  thumb: ArrayBuffer
+}
+
 export type ClientMsg =
   | { t: 'hello'; token: string | null; name: string; role: Role; password: string; avatar: string | null }
   | { t: 'faces'; embeddings: ArrayBuffer[] }
-  | { t: 'photo'; id: string; date: number; hasTime: boolean; dateSource: 'exif' | 'manual' | 'file'; faces: ArrayBuffer[]; data: ArrayBuffer; mime: string }
-  | { t: 'photos-done'; count: number }
+  /** metadata + tiny preview for photos; the full image is only sent when the host asks for it */
+  | { t: 'meta'; items: MetaItem[] }
+  | { t: 'photo-data'; id: string; data: ArrayBuffer }
+  | { t: 'photo-missing'; id: string }
   | { t: 'place'; slot: number }
   | { t: 'lock' }
   | { t: 'challenge'; slot: number }
@@ -127,5 +146,6 @@ export type HostMsg =
   | { t: 'denied'; reason: string }
   | { t: 'kicked' }
   | { t: 'snap'; snap: Snapshot }
-  | { t: 'photo-ack'; id: string }
+  | { t: 'meta-ack'; ids: string[] }
+  | { t: 'want'; id: string }
   | { t: 'pong' }

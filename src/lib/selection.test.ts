@@ -82,3 +82,21 @@ describe('matchPeople', () => {
     expect(out).toEqual(['me'])
   })
 })
+
+describe('selectPhotos at scale', () => {
+  it('handles 3000 candidates quickly and respects owner balance and spread', () => {
+    const items: Candidate[] = []
+    for (let i = 0; i < 3000; i++) {
+      const owner = i < 2400 ? 'big' : `small${i % 4}`
+      items.push(make(i % 60, { owner, people: i % 3 === 0 ? ['a'] : i % 7 === 0 ? ['b'] : [] }))
+    }
+    const t = Date.now()
+    const out = selectPhotos(items, { count: 150, maxPerOwner: 60, people: ['a', 'b'], minPerPerson: 10 })
+    expect(Date.now() - t).toBeLessThan(5000)
+    expect(out.length).toBe(150)
+    expect(out.filter((c) => c.owner === 'big').length).toBeLessThanOrEqual(60)
+    expect(new Set(out.map((c) => Math.floor((c.date as number) / MONTH))).size).toBeGreaterThan(40)
+    expect(out.filter((c) => c.people.includes('b')).length).toBeGreaterThanOrEqual(10)
+    expect(new Set(out.map((c) => c.id)).size).toBe(150)
+  })
+})

@@ -51,26 +51,27 @@
     {#if slot < cards.length}
       {@const c = cards[slot]}
       <div class="card" class:hl={highlight === c.id}>
-        {#if urls[c.id] && !compact}<img src={urls[c.id]} alt="" />{/if}
-        <div class="d">{compact ? new Date(c.date).getFullYear() : fmtDate(c.date)}</div>
+        {#if urls[c.id]}<img src={urls[c.id]} alt="" />{/if}
+        <div class="d">{fmtDate(c.date)}</div>
       </div>
     {/if}
   {/each}
 </div>
 
 <style>
-  .tl { display: flex; align-items: stretch; gap: 6px; overflow-x: auto; padding: 8px 4px 12px; scroll-snap-type: x proximity; }
+  .tl { display: flex; align-items: stretch; gap: 6px; overflow-x: auto; flex-wrap: nowrap; padding: 8px 4px 12px; scroll-snap-type: x proximity; }
   .tl.vertical { flex-direction: column; overflow-x: visible; }
-  .card { flex: none; background: var(--card); border: 2px solid var(--line); border-radius: 14px; overflow: hidden; width: 150px; text-align: center; animation: pop .3s; scroll-snap-align: center; }
+  .card { flex: none; background: var(--card); border: 2px solid var(--line); border-radius: 14px; overflow: hidden; width: clamp(170px, 15vw, 260px); text-align: center; animation: pop .3s; scroll-snap-align: center; }
   .vertical .card { width: 100%; }
-  .card img { display: block; width: 100%; height: 100px; object-fit: cover; }
+  .card img { display: block; width: 100%; height: clamp(120px, 14vh, 200px); object-fit: cover; }
   .vertical .card img { display: none; }
   .card.hl { border-color: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 40%, transparent); }
   .d { padding: .5em; font-weight: 700; font-size: .95rem; }
-  .compact .card { width: auto; border-radius: 8px; }
-  .compact .d { padding: .25em .5em; font-size: .75rem; }
+  .compact .card { width: 74px; border-radius: 8px; border-width: 1px; }
+  .compact .card img { height: 46px; }
+  .compact .d { padding: .2em .1em; font-size: .62rem; white-space: nowrap; }
   .slot { flex: none; position: relative; width: 38px; min-height: 52px; padding: 0; border-radius: 12px; background: transparent; border: 2px dashed var(--line); color: var(--muted); font-size: 1.3rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
-  .compact .slot { width: 12px; min-height: 22px; border-radius: 6px; }
+  .compact .slot { width: 6px; min-height: 22px; border-radius: 4px; border: 0; }
   .vertical .slot { width: 100%; min-height: 48px; flex-direction: row; }
   .slot.static { border-color: transparent; background: none; opacity: 1; }
   .slot:disabled { opacity: 1; cursor: default; }

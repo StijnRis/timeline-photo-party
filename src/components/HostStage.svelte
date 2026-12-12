@@ -17,6 +17,22 @@
   const joinUrl = joinLink(game.code)
   let showQr = $state(false)
   let confirmEnd = $state(false)
+  let showLog = $state(false)
+  let loadingSince = $state(0)
+  let loadingFor = $state(0)
+  const problems = $derived($ui.log.filter((l) => l.level !== 'info').length)
+
+  $effect(() => {
+    if (!snap.loading) {
+      loadingSince = 0
+      loadingFor = 0
+      return
+    }
+    loadingSince = Date.now()
+    const i = setInterval(() => (loadingFor = Math.round((Date.now() - loadingSince) / 1000)), 500)
+    return () => clearInterval(i)
+  })
+  const hhmmss = (t: number) => new Date(t).toTimeString().slice(0, 8)
 
   const marks = $derived(
     snap.phase === 'turn' || snap.phase === 'challenge'
@@ -36,6 +52,7 @@
   const ranking = $derived(seated.slice().sort((a, b) => b.cards.length - a.cards.length || b.tokens - a.tokens))
 
   function key(e: KeyboardEvent) {
+    if ((e.key === 'p' || e.key === 'P') && snap.phase !== 'finished' && !(e.target instanceof HTMLInputElement)) return game.togglePause()
     if ((e.key === ' ' || e.key === 'Enter') && snap.phase !== 'finished' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLInputElement)) {
       e.preventDefault()
       eng.advance()
@@ -56,6 +73,10 @@
     <span class="tag">first to {snap.settings.cardsToWin} cards</span>
     <span class="grow"></span>
     {#each $ui.reactions as r (r.key)}<span class="react" style="left:{10 + ((r.key.charCodeAt(0) * 7) % 70)}%" title={r.name}>{r.emoji}</span>{/each}
+    {#if snap.phase !== 'finished'}
+      <button class={snap.paused ? 'pink small' : 'ghost small'} onclick={() => game.togglePause()} title="Pause (P)">{snap.paused ? '▶ Resume' : '⏸ Pause'}</button>
+    {/if}
+    <button class="ghost small" onclick={() => (showLog = !showLog)}>📋 Log{problems ? ` ⚠${problems}` : ''}</button>
     <button class="ghost small" onclick={() => (showQr = !showQr)}>📱 Join</button>
     <button class="ghost small" onclick={fullscreen}>⛶</button>
     {#if snap.phase !== 'finished'}
@@ -100,20 +121,46 @@
           <div class="row" style="justify-content:center;gap:1.5rem">
             {#if active}{#if $ui.avatars[active.id]}<img class="avatar lg" src={$ui.avatars[active.id]} alt="" />{/if}{/if}
             <h2 style="margin:0;font-size:2rem">{active ? `${active.name}, where does this go?` : 'Waiting…'}</h2>
-            {#if snap.turn}<Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />{/if}
+            {#if snap.turn}<Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />{/if}
           </div>
         {:else if snap.phase === 'challenge'}
           <div class="row" style="justify-content:center;gap:1.5rem">
             <h2 style="margin:0;font-size:2rem">⚡ Think {active?.name} is wrong? Challenge now!</h2>
-            {#if snap.turn}<Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />{/if}
+            {#if snap.turn}<Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />{/if}
           </div>
         {/if}
 
         <div class="photo">
           {#if $ui.currentUrl}
             <img src={$ui.currentUrl} alt="The photo to place" />
+          {:else if snap.loadError}
+            <div class="status err-box">
+              <div style="font-size:2.4rem">⚠️</div>
+              <b>Could not get this photo</b>
+              <div>{snap.loadError}</div>
+              <div class="row" style="justify-content:center">
+                <button onclick={() => eng.retryLoad()}>Try again</button>
+                <button class="pink" onclick={() => eng.skipPhoto()}>Use another photo</button>
+              </div>
+            </div>
+          {:else if snap.loading}
+            <div class="status">
+              <div class="spin"></div>
+              <b>Getting the photo{loadingFor ? ` (${loadingFor}s)` : ''}…</b>
+              <div class="muted">It is fetched from the phone it came from, the clock starts when it arrives.</div>
+              {#if loadingFor >= 6}
+                <div class="row" style="justify-content:center">
+                  <button class="ghost small" onclick={() => eng.skipPhoto()}>Taking long? Use another photo</button>
+                </div>
+              {/if}
+            </div>
+          {:else if snap.notice}
+            <div class="status"><div style="font-size:2.4rem">⏳</div><b>{snap.notice}</b>
+              {#if active}<div class="muted">Next up: {active.name}</div>{/if}
+              <button class="ghost small" onclick={() => eng.skipTurn()}>Skip {active?.name ?? 'this player'}</button>
+            </div>
           {:else}
-            <div class="muted" style="padding:4rem">Loading photo…</div>
+            <div class="status muted">Preparing…</div>
           {/if}
           {#if snap.phase === 'reveal' && snap.reveal}
             {@const r = snap.reveal}
@@ -142,7 +189,7 @@
         {#if snap.phase === 'lightning'}
           <div class="center muted">
             Guessed: {snap.lightning?.guessed.map(name).join(', ') || 'nobody yet'}
-            {#if snap.lightning}<Timer ms={snap.lightning.timerMs} at={$ui.at} total={10000} />{/if}
+            {#if snap.lightning}<Timer paused={snap.paused} ms={snap.lightning.timerMs} at={$ui.at} total={10000} />{/if}
           </div>
         {/if}
 
@@ -160,7 +207,7 @@
           </div>
         {/if}
 
-        {#if snap.notice}<div class="tag">{snap.notice}</div>{/if}
+        {#if snap.notice && ($ui.currentUrl || snap.loading)}<div class="tag" style="align-self:center">{snap.notice}</div>{/if}
 
         <div class="row" style="justify-content:center">
           {#if snap.phase === 'turn' || snap.phase === 'challenge'}
@@ -187,7 +234,7 @@
               <span class="tag">⚡{p.tokens}</span>
               <b style="font-size:1.4rem">{p.cards.length}</b>
             </div>
-            <Timeline cards={p.cards} compact highlight={snap.reveal?.awardedTo === p.id ? snap.reveal.photoId : null} />
+            <Timeline cards={p.cards} urls={$ui.urls} compact highlight={snap.reveal?.awardedTo === p.id ? snap.reveal.photoId : null} />
           </div>
         {/each}
         {#if snap.players.some((p) => p.role === 'audience' && !p.pending)}
@@ -195,6 +242,26 @@
         {/if}
       </aside>
     </main>
+  {/if}
+
+  {#if snap.paused}
+    <div class="pause" role="alertdialog" aria-label="Game paused">
+      <div style="font-size:4rem">⏸</div>
+      <h1>Paused</h1>
+      <button class="pink big" onclick={() => game.togglePause()}>▶ Resume</button>
+    </div>
+  {/if}
+
+  {#if showLog}
+    <div class="log panel">
+      <div class="row" style="justify-content:space-between"><b>What’s happening</b><button class="ghost small" onclick={() => (showLog = false)}>✕</button></div>
+      <div class="muted" style="font-size:.8rem">Signalling server: {$ui.net}{$ui.netDetail ? ` (${$ui.netDetail})` : ''} · players online: {seated.filter((p) => p.connected).length}/{seated.length}</div>
+      {#each [...$ui.log].reverse() as l}
+        <div class="line {l.level}"><span class="muted">{hhmmss(l.at)}</span> {l.msg}</div>
+      {:else}
+        <div class="muted">Nothing yet.</div>
+      {/each}
+    </div>
   {/if}
 </div>
 
@@ -204,7 +271,16 @@
   main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 1rem; flex: 1; }
   @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
   .photo { position: relative; display: grid; place-items: center; background: #0008; border-radius: 20px; overflow: hidden; min-height: 280px; }
-  .photo img { max-width: 100%; max-height: 52vh; object-fit: contain; display: block; }
+  .photo img { max-width: 100%; max-height: 42vh; object-fit: contain; display: block; }
+  .status { padding: 3rem 1rem; text-align: center; display: flex; flex-direction: column; gap: .6rem; align-items: center; max-width: 560px; }
+  .err-box { color: var(--text); }
+  .err-box > div:nth-child(3) { color: var(--red); }
+  .spin { width: 48px; height: 48px; border-radius: 50%; border: 5px solid var(--line); border-top-color: var(--pink); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .pause { position: fixed; inset: 0; background: #0b0820e8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; z-index: 20; }
+  .log { position: fixed; left: 1rem; bottom: 1rem; width: min(520px, calc(100vw - 2rem)); max-height: 45vh; overflow: auto; z-index: 30; font-size: .85rem; display: flex; flex-direction: column; gap: .3rem; }
+  .line.warn { color: var(--yellow); }
+  .line.error { color: var(--red); }
   .reveal { position: absolute; inset: auto 0 0 0; padding: 1rem; text-align: center; background: linear-gradient(transparent, #000d 40%); animation: pop .3s; }
   .date { font-size: clamp(2rem, 5vw, 3.4rem); font-weight: 900; }
   .verdict { font-size: 1.6rem; font-weight: 800; color: var(--red); }

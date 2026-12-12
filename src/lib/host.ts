@@ -5,7 +5,8 @@ import { cachedAnalysis, IMAGE_RE, resizeToJpeg, type Analysis } from './analyze
 import { loadHuman, similarity } from './faces'
 import { matchPeople, selectPhotos, type Candidate } from './selection'
 import { randomId, randomRoomCode } from './format'
-import { DEFAULT_SETTINGS, type ClientMsg, type Settings, type Snapshot } from './types'
+import { computeStats, type PhotoStats } from './stats'
+import { DEFAULT_SETTINGS, type ClientMsg, type MetaItem, type Settings, type Snapshot } from './types'
 
 export interface Reaction {
   key: string
@@ -38,6 +39,28 @@ export interface HostUi {
   error: string | null
   starting: boolean
   facesReady: boolean | null
+  stats: PhotoStats
+  log: LogEntry[]
+}
+
+export interface LogEntry {
+  at: number
+  level: 'info' | 'warn' | 'error'
+  msg: string
+}
+
+interface MetaPhoto {
+  id: string
+  ownerId: string
+  clientId: string
+  date: number
+  hasTime: boolean
+  hash: string
+  sharp: number
+  w: number
+  h: number
+  faces: Float32Array[]
+  thumb: Blob
 }
 
 interface LibItem {
@@ -47,6 +70,16 @@ interface LibItem {
 
 const MAX_PLAYERS = 12
 const MAX_AUDIENCE = 60
+/** safety net only (memory on the presenter), not a game limit */
+const MAX_PHOTOS_PER_PLAYER = 10000
+const FETCH_TIMEOUT_MS = 25000
+
+/** The data channel may hand binary data over as ArrayBuffer or as a typed-array view; normalise. */
+export function toBuffer(x: unknown): ArrayBuffer | null {
+  if (x instanceof ArrayBuffer) return x
+  if (ArrayBuffer.isView(x)) return x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength) as ArrayBuffer
+  return null
+}
 
 export class HostGame {
   engine: Engine
@@ -54,10 +87,13 @@ export class HostGame {
   ui: Writable<HostUi>
   private connByPlayer = new Map<string, Conn>()
   private playerByConn = new Map<string, string>()
-  private pool: Photo[] = []
-  private poolBlobs = new Map<string, Blob>()
+  private metas: MetaPhoto[] = []
+  private fetches = new Map<string, Promise<Blob>>()
+  private waiters = new Map<string, { resolve: (b: Blob) => void; reject: (e: Error) => void; ownerId: string; clientId: string; timer: ReturnType<typeof setTimeout> }>()
+  private stale = new Set<string>()
+  private liveness: ReturnType<typeof setInterval> | null = null
+  private statsTimer: ReturnType<typeof setTimeout> | null = null
   private library: LibItem[] = []
-  private urlCache = new Map<string, Promise<string>>()
   private abortIndex = false
   private raf: ReturnType<typeof setTimeout> | null = null
   private wake: { release(): Promise<void> } | null = null
@@ -80,12 +116,18 @@ export class HostGame {
       error: null,
       starting: false,
       facesReady: null,
+      stats: computeStats([]),
+      log: [],
     })
     this.engine.onChange = () => this.scheduleSync()
   }
 
   async open() {
-    this.net.onStatus = (net, d) => this.patch({ net, netDetail: d ?? '' })
+    this.net.onStatus = (net, d) => {
+      this.patch({ net, netDetail: d ?? '' })
+      if (net === 'error') this.log('error', `Signalling server problem: ${d}`)
+      else if (net === 'connecting' && get(this.ui).net === 'ready') this.log('warn', 'Lost the signalling server, reconnecting (existing players stay connected)')
+    }
     this.net.onMessage = (c, m) => this.onMessage(c, m)
     this.net.onClose = (c) => {
       const pid = this.playerByConn.get(c.id)
@@ -93,9 +135,11 @@ export class HostGame {
       if (pid && this.connByPlayer.get(pid)?.id === c.id) {
         this.connByPlayer.delete(pid)
         this.engine.setConnected(pid, false)
+        this.log('warn', `${this.engine.player(pid)?.name ?? 'A player'} disconnected`)
       }
     }
     await this.net.open(this.code)
+    this.liveness = setInterval(() => this.checkLiveness(), 3000)
     this.requestWakeLock()
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.requestWakeLock())
   }
@@ -110,6 +154,7 @@ export class HostGame {
 
   destroy() {
     this.abortIndex = true
+    if (this.liveness) clearInterval(this.liveness)
     this.engine.destroy()
     this.net.destroy()
     this.wake?.release().catch(() => {})
@@ -132,36 +177,43 @@ export class HostGame {
     const snap = this.engine.snapshot()
     const avatars: Record<string, string> = {}
     for (const p of this.engine.players) if (p.avatar) avatars[p.id] = p.avatar
-    this.patch({ snap, at: performance.now(), avatars, playerPhotos: this.pool.length })
+    this.patch({ snap, at: performance.now(), avatars, playerPhotos: this.metas.length })
     this.net.broadcast({ t: 'snap', snap })
     this.syncUrls()
   }
 
   private shownId: string | null = null
+  private thumbCache = new Map<string, Promise<string>>()
+  private fullCache = new Map<string, Promise<string>>()
 
   private syncUrls() {
     const need = new Set<string>()
     for (const p of this.engine.players) for (const c of p.cards) need.add(c.id)
-    for (const id of need) this.urlFor(id)
+    for (const id of need) this.thumbFor(id)
     const cur = this.engine.current
     const showing = ['turn', 'challenge', 'reveal', 'lightning', 'lightning-reveal'].includes(this.engine.phase)
-    const want = showing && cur ? cur.id : null
+    // only show the picture once the engine says it has arrived (so the clock and the picture agree)
+    const want = showing && cur && (this.engine.photoReady || this.engine.phase === 'reveal') ? cur.id : null
     if (want === this.shownId) return
     this.shownId = want
     this.patch({ currentUrl: null })
-    if (want) this.urlFor(want)?.then((u) => this.shownId === want && this.patch({ currentUrl: u }))
+    if (want && cur) {
+      let p = this.fullCache.get(want)
+      if (!p) {
+        p = cur.load().then((b) => URL.createObjectURL(b))
+        this.fullCache.set(want, p)
+        p.catch(() => this.fullCache.delete(want))
+      }
+      p.then((u) => this.shownId === want && this.patch({ currentUrl: u })).catch(() => {})
+    }
   }
 
-  private urlFor(id: string): Promise<string> | undefined {
-    const photo = this.engine.history.get(id) ?? (this.engine.current?.id === id ? this.engine.current : undefined)
-    if (!photo) return undefined
-    let p = this.urlCache.get(id)
-    if (!p) {
-      p = photo.load().then((b) => URL.createObjectURL(b))
-      this.urlCache.set(id, p)
-      p.then((u) => this.ui.update((s) => ({ ...s, urls: { ...s.urls, [id]: u } })))
-    }
-    return p
+  private thumbFor(id: string) {
+    const photo = this.engine.history.get(id)
+    if (!photo || this.thumbCache.has(id)) return
+    const p = (photo.thumb ? photo.thumb() : photo.load()).then((b) => URL.createObjectURL(b))
+    this.thumbCache.set(id, p)
+    p.then((u) => this.ui.update((s) => ({ ...s, urls: { ...s.urls, [id]: u } }))).catch(() => this.thumbCache.delete(id))
   }
 
   // ---- settings & moderation ---------------------------------------------------
@@ -192,16 +244,37 @@ export class HostGame {
     conn?.send({ t: 'kicked' })
     setTimeout(() => conn?.close(), 200)
     this.engine.removePlayer(id)
-    this.pool = this.pool.filter((p) => p.ownerId !== id)
+    this.metas = this.metas.filter((m) => m.ownerId !== id)
+    this.statsSoon()
     this.sync()
   }
 
   // ---- incoming messages -----------------------------------------------------------
   private havePhotos(pid: string): string[] {
-    return this.pool.filter((p) => p.ownerId === pid).map((p) => p.clientId ?? p.id)
+    return this.metas.filter((m) => m.ownerId === pid).map((m) => m.clientId)
+  }
+
+  /**
+   * A phone that went to sleep or into the background often keeps its connection "open" for a long time
+   * without being able to answer. Treat 20 s of silence as offline (the pings come every 8 s) and say so.
+   */
+  private checkLiveness() {
+    const now = Date.now()
+    for (const [pid, conn] of this.connByPlayer) {
+      if (now - conn.lastSeen > 20000 && !this.stale.has(pid)) {
+        this.stale.add(pid)
+        this.engine.setConnected(pid, false)
+        this.log('warn', `${this.engine.player(pid)?.name ?? 'A player'} stopped responding (screen locked or app in the background?)`)
+      }
+    }
   }
 
   private onMessage(conn: Conn, msg: ClientMsg) {
+    const pid0 = this.playerByConn.get(conn.id)
+    if (pid0 && this.stale.delete(pid0)) {
+      this.engine.setConnected(pid0, true)
+      this.log('info', `${this.engine.player(pid0)?.name ?? 'A player'} is responding again`)
+    }
     if (msg.t === 'ping') return conn.send({ t: 'pong' })
     if (msg.t === 'hello') return this.onHello(conn, msg)
     const pid = this.playerByConn.get(conn.id)
@@ -210,12 +283,18 @@ export class HostGame {
     const e = this.engine
     switch (msg.t) {
       case 'faces':
-        player.embeddings = msg.embeddings.slice(0, 6).map((b) => new Float32Array(b))
+        player.embeddings = msg.embeddings.slice(0, 6).flatMap((b) => { const x = toBuffer(b); return x ? [new Float32Array(x)] : [] })
+        this.log('info', `${player.name}: ${player.embeddings.length} face scan(s) received`)
+        void this.ensureFaces().then(() => this.statsSoon())
         break
-      case 'photo':
-        this.onPhoto(player.id, msg)
+      case 'meta':
+        this.onMeta(player.id, msg.items)
         break
-      case 'photos-done':
+      case 'photo-data':
+        this.onPhotoData(player.id, msg.id, msg.data)
+        break
+      case 'photo-missing':
+        this.failWaiter(player.id, msg.id, new Error(`${player.name}'s phone no longer has that photo (page reloaded?)`))
         break
       case 'place':
         e.place(pid, msg.slot)
@@ -257,7 +336,10 @@ export class HostGame {
       }
       this.connByPlayer.set(existing.id, conn)
       this.playerByConn.set(conn.id, existing.id)
+      this.stale.delete(existing.id)
       e.setConnected(existing.id, true)
+      this.log('info', `${existing.name} reconnected`)
+      for (const w of this.waiters.values()) if (w.ownerId === existing.id) conn.send({ t: 'want', id: w.clientId })
       if (existing.pending) conn.send({ t: 'pending' })
       else conn.send({ t: 'welcome', playerId: existing.id, token: existing.token, role: existing.role, have: this.havePhotos(existing.id), started: e.locked })
       conn.send({ t: 'snap', snap: e.snapshot() })
@@ -282,6 +364,7 @@ export class HostGame {
     const p = e.addPlayer({ id: randomId(6), name, role, token: randomId(16), avatar, pending: s.requireApproval })
     this.connByPlayer.set(p.id, conn)
     this.playerByConn.set(conn.id, p.id)
+    this.log('info', `${p.name} ${p.pending ? 'asks to join' : 'joined'} as ${p.role}`)
     if (p.pending) conn.send({ t: 'pending' })
     else conn.send({ t: 'welcome', playerId: p.id, token: p.token, role: p.role, have: [], started: e.locked })
     this.sync()
@@ -292,27 +375,123 @@ export class HostGame {
     setTimeout(() => conn.close(), 300)
   }
 
-  private onPhoto(ownerId: string, m: Extract<ClientMsg, { t: 'photo' }>) {
+  private onMeta(ownerId: string, items: MetaItem[]) {
     const owner = this.engine.player(ownerId)
-    if (!owner || this.engine.locked) return
-    const mine = this.pool.filter((p) => p.ownerId === ownerId)
-    if (mine.some((p) => p.id === m.id)) return this.connByPlayer.get(ownerId)?.send({ t: 'photo-ack', id: m.id })
-    if (mine.length >= this.engine.settings.photosPerPlayer || m.data.byteLength > 3_000_000 || !isFinite(m.date)) return
-    const blob = new Blob([m.data], { type: 'image/jpeg' })
-    const photo: Photo = {
-      id: `${ownerId}-${m.id}`.slice(0, 40),
-      date: m.date,
-      hasTime: m.hasTime && m.dateSource === 'exif',
-      ownerId,
-      faces: m.faces.slice(0, 12).map((b) => new Float32Array(b)),
-      clientId: m.id,
-      people: [],
-      load: async () => blob,
+    if (!owner || this.engine.locked || !Array.isArray(items)) return
+    const have = new Set(this.metas.filter((m) => m.ownerId === ownerId).map((m) => m.clientId))
+    const acked: string[] = []
+    for (const it of items.slice(0, 200)) {
+      if (!it || typeof it.id !== 'string' || !isFinite(it.date)) continue
+      acked.push(it.id)
+      if (have.has(it.id) || have.size >= MAX_PHOTOS_PER_PLAYER) continue
+      const thumb = toBuffer(it.thumb)
+      if (!thumb || thumb.byteLength > 120_000) continue
+      have.add(it.id)
+      this.metas.push({
+        id: `${ownerId}-${it.id}`,
+        ownerId,
+        clientId: it.id,
+        date: it.date,
+        hasTime: it.hasTime && it.dateSource === 'exif',
+        hash: String(it.hash ?? '').slice(0, 16),
+        sharp: Number(it.sharp) || 0,
+        w: Number(it.w) || 0,
+        h: Number(it.h) || 0,
+        faces: (it.faces ?? []).slice(0, 12).flatMap((b) => { const x = toBuffer(b); return x ? [new Float32Array(x)] : [] }),
+        thumb: new Blob([thumb], { type: 'image/jpeg' }),
+      })
     }
-    this.pool.push(photo)
-    owner.photosReady = this.pool.filter((p) => p.ownerId === ownerId).length
-    this.connByPlayer.get(ownerId)?.send({ t: 'photo-ack', id: m.id })
+    owner.photosReady = have.size
+    this.connByPlayer.get(ownerId)?.send({ t: 'meta-ack', ids: acked })
+    this.statsSoon()
     this.scheduleSync()
+  }
+
+  // ---- fetching full photos from phones, only when the game needs them ---------
+  /** Ask the owner's phone for the full image. Resolves with the JPEG, rejects with a readable reason. */
+  fetchFromPhone(ownerId: string, clientId: string): Promise<Blob> {
+    const key = `${ownerId}/${clientId}`
+    const cached = this.fetches.get(key)
+    if (cached) return cached
+    const name = this.engine.player(ownerId)?.name ?? 'a player'
+    const p = new Promise<Blob>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiters.delete(key)
+        reject(new Error(`${name}'s phone did not send the photo in ${FETCH_TIMEOUT_MS / 1000}s`))
+      }, FETCH_TIMEOUT_MS)
+      this.waiters.set(key, { resolve, reject, ownerId, clientId, timer })
+      const conn = this.connByPlayer.get(ownerId)
+      if (conn) conn.send({ t: 'want', id: clientId })
+      else this.log('warn', `${name} is offline, waiting for them to reconnect to fetch a photo`)
+    })
+    this.fetches.set(key, p)
+    p.catch((e) => {
+      this.fetches.delete(key)
+      this.log('warn', String(e.message ?? e))
+    })
+    return p
+  }
+
+  private onPhotoData(ownerId: string, clientId: string, data: ArrayBuffer) {
+    const key = `${ownerId}/${clientId}`
+    const w = this.waiters.get(key)
+    if (!w) return
+    clearTimeout(w.timer)
+    this.waiters.delete(key)
+    const buf = toBuffer(data)
+    if (!buf || buf.byteLength < 100 || buf.byteLength > 8_000_000) return w.reject(new Error(`received an invalid photo (${Object.prototype.toString.call(data)}, ${buf?.byteLength ?? 0} bytes)`))
+    w.resolve(new Blob([buf], { type: 'image/jpeg' }))
+  }
+
+  private failWaiter(ownerId: string, clientId: string, err: Error) {
+    const key = `${ownerId}/${clientId}`
+    const w = this.waiters.get(key)
+    if (!w) return
+    clearTimeout(w.timer)
+    this.waiters.delete(key)
+    w.reject(err)
+  }
+
+  // ---- event log (shown to the host so problems are never silent) --------------
+  log(level: LogEntry['level'], msg: string) {
+    const entry: LogEntry = { at: Date.now(), level, msg }
+    if (level !== 'info') console.warn('[tpp]', msg)
+    this.ui.update((u) => ({ ...u, log: [...u.log.slice(-99), entry] }))
+  }
+
+  // ---- statistics ---------------------------------------------------------------------
+  private statsSoon() {
+    if (this.statsTimer) return
+    this.statsTimer = setTimeout(() => {
+      this.statsTimer = null
+      this.patch({ stats: this.buildStats() })
+    }, 400)
+  }
+
+  private rosterNow() {
+    return this.engine.players.filter((p) => p.role === 'player' && !p.pending && p.embeddings.length).map((p) => ({ id: p.id, embeddings: p.embeddings }))
+  }
+
+  private buildStats(): PhotoStats {
+    const roster = this.rosterNow()
+    const thr = this.engine.settings.faceThreshold
+    const ready = get(this.ui).facesReady
+    const people = (faces: Float32Array[]) => (ready && roster.length ? matchPeople(faces, roster, similarity, thr) : [])
+    return computeStats([
+      ...this.metas.map((m) => ({ owner: m.ownerId, date: m.date, faces: m.faces.length, people: people(m.faces) })),
+      ...this.library.map((l) => ({ owner: 'library', date: l.a.date, faces: l.a.faces.length, people: people(l.a.faces) })),
+    ])
+  }
+
+  refreshStats() {
+    this.statsSoon()
+  }
+
+  // ---- pause ----------------------------------------------------------------------------------
+  togglePause() {
+    if (this.engine.paused) this.engine.resume()
+    else this.engine.pause()
+    this.log('info', this.engine.paused ? 'Game paused' : 'Game resumed')
   }
 
   // ---- USB / folder library ----------------------------------------------------------
@@ -338,6 +517,7 @@ export class HostGame {
     }
     ix.running = false
     ix.finished = true
+    this.statsSoon()
     this.patch({ index: { ...ix }, libraryCount: this.library.length })
   }
 
@@ -362,34 +542,61 @@ export class HostGame {
       const roster = seated.map((p) => ({ id: p.id, embeddings: p.embeddings }))
       const thr = e.settings.faceThreshold
       const people = (faces: Float32Array[]) => (h ? matchPeople(faces, roster, similarity, thr) : [])
-      for (const ph of this.pool) ph.people = people(ph.faces)
 
-      let deck: Photo[] = [...this.pool]
-      if (this.library.length) {
-        const byId = new Map<string, LibItem>()
-        const cands: Candidate[] = this.library.map((it, i) => {
-          const id = `lib-${i}`
-          byId.set(id, it)
-          return { id, date: it.a.date, hash: it.a.hash, sharp: it.a.sharp, w: it.a.w, h: it.a.h, people: people(it.a.faces) }
-        })
-        const chosen = selectPhotos(cands, { count: e.settings.libraryDeckSize, people: seated.map((p) => p.id), minPixels: 100_000 })
-        for (const c of chosen) {
-          const it = byId.get(c.id)!
-          deck.push({
-            id: c.id,
-            date: it.a.date as number,
-            hasTime: it.a.hasTime,
-            ownerId: null,
-            faces: it.a.faces,
-            people: c.people,
-            load: () => resizeToJpeg(it.file, 1600, 0.82),
-          })
-        }
+      const makers = new Map<string, () => Photo>()
+      const cands: Candidate[] = []
+      for (const m of this.metas) {
+        if (!e.player(m.ownerId)) continue
+        const ppl = people(m.faces)
+        cands.push({ id: m.id, date: m.date, hash: m.hash, sharp: m.sharp, w: m.w, h: m.h, people: ppl, owner: m.ownerId })
+        makers.set(m.id, () => ({
+          id: m.id,
+          clientId: m.clientId,
+          date: m.date,
+          hasTime: m.hasTime,
+          ownerId: m.ownerId,
+          faces: m.faces,
+          people: ppl,
+          load: () => this.fetchFromPhone(m.ownerId, m.clientId),
+          thumb: async () => m.thumb,
+        }))
       }
-      if (!deck.length) return this.fail('No photos yet. Load a photo folder or let players upload photos.')
+      this.library.forEach((it, i) => {
+        const id = `lib-${i}`
+        const ppl = people(it.a.faces)
+        cands.push({ id, date: it.a.date, hash: it.a.hash, sharp: it.a.sharp, w: it.a.w, h: it.a.h, people: ppl, owner: 'library' })
+        let full: Promise<Blob> | null = null
+        makers.set(id, () => ({
+          id,
+          date: it.a.date as number,
+          hasTime: it.a.hasTime,
+          ownerId: null,
+          faces: it.a.faces,
+          people: ppl,
+          load: () => {
+            full ??= resizeToJpeg(it.file, 1600, 0.82).catch((err) => {
+              full = null
+              throw new Error(`could not read ${it.file.name} (${err?.message ?? err})`)
+            })
+            return full
+          },
+          thumb: () => resizeToJpeg(it.file, 320, 0.7),
+        }))
+      })
+      if (!cands.length) return this.fail('No photos yet. Load a photo folder or let players share photos.')
+      const owners = new Set(cands.map((c) => c.owner)).size
+      const count = e.settings.deckSize
+      const chosen = selectPhotos(cands, {
+        count,
+        people: seated.map((p) => p.id),
+        minPixels: 100_000,
+        maxPerOwner: owners > 1 ? Math.ceil((count * 1.5) / owners) : undefined,
+      })
+      const deck = chosen.map((c) => makers.get(c.id)!())
       e.deck = []
       e.addToDeck(deck)
-      if (!e.start()) return this.fail(`Not enough photos (${deck.length}). Need at least ${seated.length * e.settings.startingCards + 1}.`)
+      this.log('info', `Deck ready: ${deck.length} photos picked from ${cands.length} shared (${deck.filter((d) => d.ownerId).length} on phones, ${deck.filter((d) => !d.ownerId).length} from the folder)`)
+      if (!e.start()) return this.fail(`Not enough usable photos (${deck.length}). Need at least ${seated.length * e.settings.startingCards + 1}. Photos without a date, tiny, blurry or duplicate ones are skipped.`)
       this.sync()
       return true
     } finally {

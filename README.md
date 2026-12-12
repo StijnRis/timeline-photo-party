@@ -23,17 +23,24 @@ Static site, no backend. Hosted on GitHub Pages, phones talk to the host screen 
 6. **Context bonus**: the host can give +1 token if the player names the event or place.
 7. First to N cards wins (default 10). A tie goes to a **lightning round**: everyone tied guesses the year, closest wins.
 
-Settings (lobby): which photos you get (**mix**, **never my own**, **always photos I'm in**), cards to win, timers, tokens, starting cards, how close in date a photo may be to cards you already have, photos per player, folder deck size, face-match threshold, password, approval of join requests, spectators on/off.
+Settings (lobby, grouped into Rules / Photos / Room): which photos you get (**mix**, **never my own**, **always photos I'm in**), cards to win, timers, tokens, starting cards, how close in date a photo may be to cards you already have, number of photos in the game, face-match threshold, password, approval of join requests, spectators on/off. The host can **pause** at any time (button or `P`).
 
 ## Photos
 
-- **From phones**: each player picks photos. Everything is analysed *on the phone*: EXIF date, blur, near-duplicates (perceptual hash) and faces. The app picks the most varied subset (spread over time, sharpest of each duplicate group, covering you). Photos are resized to 1080 px / JPEG 0.7 and re-encoded (which strips EXIF and GPS) before they are sent. Photos with no date get a manual month/year field.
-- **From a folder / USB stick**: the presenter loads a folder (1000+ photos is fine). Photos are indexed in the browser: EXIF dates are read from the first bytes of each file, images are decoded at reduced size, and results are cached in IndexedDB so a second run is instant. The game then draws a varied deck (default 200) using the same smart selection, with coverage of every player's face.
-- Photos from WhatsApp/Instagram usually lack a date. Pick from the camera roll, or enter the date manually (phones), or enable "use the file's modified date" (folder).
+Everyone shares as many photos as they like, there is no cap. Only a small amount of data travels up front, the full photo is sent right when it is played.
+
+1. **On the phone**: each photo is analysed locally (EXIF date, sharpness, perceptual hash, faces). The phone sends the host only that *metadata* plus a tiny 256 px preview. Photos with no date get a manual month/year field.
+2. **On the presenter**: all metadata (from phones and the folder) goes into smart selection when the game starts: it drops undated, tiny, blurry and near-duplicate photos, spreads the deck over time (so one holiday doesn't dominate), balances between contributors, and makes sure every player's face appears. The deck size is a setting.
+3. **During the game**: when a photo is picked for a turn, the presenter asks the owner's phone for it. The phone resizes it to 1080 px / JPEG 0.72 (re-encoding strips EXIF and GPS) and sends it. The turn timer starts only once the photo has arrived. Phones must stay open (the app keeps the screen awake and reconnects automatically).
+4. **Folder**: the presenter can also load a folder with 1000+ photos. They are indexed in the browser (EXIF read from the first bytes, images decoded at reduced size) and cached in IndexedDB so a second run is instant.
+
+The lobby shows statistics: totals, photos per year, per contributor, and how often each player appears in the shared photos.
+
+Photos from WhatsApp/Instagram usually lack a date: pick from the camera roll, enter the date manually (phones), or enable "use the file's modified date" (folder).
 
 ## Faces
 
-[Human](https://github.com/vladmandic/human) (BlazeFace detector + FaceRes embedding) runs entirely in the browser. A selfie becomes an embedding (a vector of numbers); photos are matched against the players' embeddings. Only embeddings are sent to the presenter (never the selfie image beyond a small avatar), they live in memory and disappear when the tab closes. If the model cannot run on a device the game still works; it falls back to "photos you uploaded" as "yours".
+[Human](https://github.com/vladmandic/human) (BlazeFace detector + FaceRes embedding) runs entirely in the browser. Every player takes **3 selfies** when joining. Each selfie becomes an embedding (a vector of numbers); photos are matched against the players' embeddings. Only embeddings are sent to the presenter (never the selfie image beyond a small avatar), they live in memory and disappear when the tab closes. If the model cannot run on a device the game still works; it falls back to "photos you uploaded" as "yours".
 
 ## Privacy and abuse
 
@@ -49,12 +56,17 @@ npm run signal        # starts a PeerJS signalling server on :9000
 
 Then open the app with `?signal=<host>:9000`, e.g. `http://192.168.1.20:5173/?signal=192.168.1.20:9000#/host`. The QR code keeps this parameter. WebRTC on the same Wi-Fi works without internet. On some corporate / guest networks WebRTC may need a TURN server, which is not included.
 
+## When something goes wrong
+
+The presenter never sits silently on a spinner: a photo that cannot be fetched shows the reason (phone offline, page reloaded, timeout) with *Try again* / *Use another photo*, failed photos are skipped automatically up to twice, and the **Log** button lists joins, disconnects and problems. If nobody is online when a turn should start, the screen says it is waiting and carries on the moment someone reconnects.
+
 ## Develop
 
 ```bash
 npm install
 npm run dev      # copies the face models to public/models and starts Vite
-npm test         # engine + selection unit tests
+npm test         # unit tests: engine (incl. 8-player / 1000-photo stress games), selection, stats
+node e2e/run.cjs # full browser test with several phones, see e2e/README.md
 npm run build
 ```
 

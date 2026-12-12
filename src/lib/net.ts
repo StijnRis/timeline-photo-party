@@ -101,7 +101,7 @@ export class HostNet {
 
   private sweep() {
     const now = Date.now()
-    for (const c of this.conns.values()) if (now - c.lastSeen > 30000) c.close()
+    for (const c of this.conns.values()) if (now - c.lastSeen > 120000) c.close()
   }
 
   broadcast(msg: HostMsg) {

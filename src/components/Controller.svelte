@@ -66,6 +66,13 @@
     </div>
 
     {#if snap.notice}<div class="tag">{snap.notice}</div>{/if}
+    {#if snap.paused}
+      <div class="panel center" style="border-color:var(--yellow)"><b>⏸ Game paused by the host</b></div>
+    {:else if snap.phase === 'turn' && snap.loading}
+      <div class="panel center muted">📡 Getting the photo ready… the clock starts when it shows on the big screen.</div>
+    {:else if snap.phase === 'turn' && snap.loadError}
+      <div class="panel center" style="border-color:var(--red)">⚠️ The host is sorting out a photo problem.</div>
+    {/if}
 
     {#if snap.phase === 'lobby'}
       <div class="panel center col" style="margin:auto 0">
@@ -82,7 +89,7 @@
     {:else if snap.phase === 'lightning'}
       <div class="panel center col">
         <h2>⚡ Lightning round</h2>
-        {#if snap.lightning}<Timer ms={snap.lightning.timerMs} at={$ui.at} total={10000} />{/if}
+        {#if snap.lightning}<Timer paused={snap.paused} ms={snap.lightning.timerMs} at={$ui.at} total={10000} />{/if}
         {#if inLightning}
           <p class="muted">In which year was the photo on the screen taken?</p>
           <div class="row" style="justify-content:center">
@@ -108,27 +115,27 @@
           <div class="panel col">
             <div class="row" style="justify-content:space-between">
               <h2 style="margin:0">Your turn! 👀 Look at the screen</h2>
-              <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
+              <Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
             </div>
             <p class="muted" style="margin:0">Tap the spot on your timeline where the photo belongs.</p>
-            <Timeline cards={me?.cards ?? []} interactive vertical selected={mySlot} onpick={(s) => { pickPlace(s); buzz() }} />
-            <button class="pink big" disabled={mySlot == null} onclick={() => { game.send({ t: 'lock' }); buzz(60) }}>Lock in 🔒</button>
+            <Timeline cards={me?.cards ?? []} interactive={!snap.paused && !snap.loading} vertical selected={mySlot} onpick={(s) => { pickPlace(s); buzz() }} />
+            <button class="pink big" disabled={mySlot == null || snap.paused || snap.loading} onclick={() => { game.send({ t: 'lock' }); buzz(60) }}>Lock in 🔒</button>
           </div>
         {:else}
           <div class="panel col">
             <div class="row" style="justify-content:space-between">
               <h3 style="margin:0">{active?.name} is placing a photo…</h3>
-              <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
+              <Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
             </div>
             <p class="muted" style="margin:0">Where do <i>you</i> think it goes? Your vote shows on the big screen.</p>
-            <Timeline cards={active?.cards ?? []} interactive vertical selected={myVote} onpick={(s) => { pickVote(s); buzz() }} />
+            <Timeline cards={active?.cards ?? []} interactive={!snap.paused && !snap.loading} vertical selected={myVote} onpick={(s) => { pickVote(s); buzz() }} />
           </div>
         {/if}
       {:else if snap.phase === 'challenge'}
         <div class="panel col">
           <div class="row" style="justify-content:space-between">
             <h3 style="margin:0">{iAmActive ? 'Locked in! Waiting for challengers…' : `${active?.name} chose a spot`}</h3>
-            <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />
+            <Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />
           </div>
           {#if iAmActive}
             <p class="muted">Others can challenge you.</p>
@@ -136,13 +143,13 @@
             <p class="muted" style="margin:0">Think it’s wrong? Pick where it really goes. If you’re right (and they’re wrong) you steal the card. A challenge costs 1 token.</p>
             <Timeline
               cards={active?.cards ?? []}
-              interactive
+              interactive={!snap.paused}
               vertical
               selected={myChallenge}
               marks={snap.turn.slot != null ? [{ slot: snap.turn.slot, label: `${active?.name}’s spot`, color: 'var(--pink)' }] : []}
               onpick={(s) => { if (s !== snap.turn!.slot) myChallenge = s }}
             />
-            <button class="pink big" disabled={myChallenge == null} onclick={() => { game.send({ t: 'challenge', slot: myChallenge! }); buzz(60) }}>⚡ Challenge!</button>
+            <button class="pink big" disabled={myChallenge == null || snap.paused} onclick={() => { game.send({ t: 'challenge', slot: myChallenge! }); buzz(60) }}>⚡ Challenge!</button>
           {:else if iChallenged}
             <p style="color:var(--yellow)">⚡ Challenge locked in. Fingers crossed!</p>
           {:else}

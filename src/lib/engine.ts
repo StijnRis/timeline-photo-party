@@ -12,8 +12,10 @@ export interface Photo {
   faces: Float32Array[]
   /** player ids recognised in the photo */
   people: string[]
-  /** returns the image bytes for display on the big screen */
+  /** returns the image bytes for display on the big screen (may fetch from a phone) */
   load: () => Promise<Blob>
+  /** tiny preview for timelines; available without fetching the full photo */
+  thumb?: () => Promise<Blob>
 }
 
 export interface EnginePlayer extends PlayerPub {
@@ -62,6 +64,15 @@ export class Engine {
   private timerEnd: number | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private pendingEnd = false
+  paused = false
+  /** false while the turn's photo is still being fetched */
+  photoReady = false
+  loadError: string | null = null
+  private loadToken = 0
+  private timerFn: (() => void) | null = null
+  private held: { ms: number; fn: () => void } | null = null
+  /** no connected player to give the turn to */
+  waiting = false
 
   onChange: () => void = () => {}
 
@@ -112,6 +123,11 @@ export class Engine {
     if (p && p.connected !== connected) {
       p.connected = connected
       this.changed()
+      // everybody was away when the turn should have started: carry on now
+      if (connected && this.waiting && p.role === 'player' && !p.pending) {
+        this.waiting = false
+        this.nextTurn()
+      }
     }
   }
 
@@ -210,33 +226,87 @@ export class Engine {
 
   nextTurn() {
     this.clearTimer()
+    this.held = null
     this.notice = null
     this.reveal = null
     this.challenges = []
     this.votes.clear()
     this.slot = null
     this.slotLocked = false
+    this.loadError = null
+    this.waiting = false
     if (this.pendingEnd) return this.finishOrLightning()
     const a = this.nextSeat()
     if (!a) {
-      this.notice = 'Waiting for players to reconnect'
+      this.notice = 'Waiting for players to reconnect…'
+      this.waiting = true
       this.phase = 'turn'
       this.activeId = this.activeId ?? this.seated[0]?.id ?? null
       this.current = null
+      this.photoReady = false
       return this.changed()
     }
     this.activeId = a.id
     const photo = this.pickPhoto(a)
     if (!photo) return this.finishOrLightning()
-    this.current = photo
     this.turnN++
+    this.presentTurnPhoto(a, photo, 0)
+  }
+
+  /** Show a photo and only start the clock once it has actually arrived. */
+  private presentTurnPhoto(a: EnginePlayer, photo: Photo, failures: number) {
+    const token = ++this.loadToken
+    this.current = photo
     this.phase = 'turn'
-    this.startTimer(this.settings.turnSeconds * 1000, () => this.lock(a.id, true))
+    this.photoReady = false
+    this.loadError = null
     this.changed()
+    photo.load().then(
+      () => {
+        if (token !== this.loadToken) return
+        this.photoReady = true
+        this.armTimer(this.settings.turnSeconds * 1000, () => this.lock(a.id, true))
+        this.changed()
+      },
+      (e) => {
+        if (token !== this.loadToken) return
+        const msg = e instanceof Error ? e.message : String(e)
+        const next = failures < 2 ? this.pickPhoto(a) : null
+        if (next) {
+          this.notice = `Skipped a photo that could not be loaded (${msg})`
+          return this.presentTurnPhoto(a, next, failures + 1)
+        }
+        this.loadError = msg
+        this.changed()
+      },
+    )
+  }
+
+  /** Host: the photo can't be loaded. Try fetching it again. */
+  retryLoad() {
+    const a = this.active
+    if (this.phase !== 'turn' || !a || !this.current || this.photoReady) return
+    this.presentTurnPhoto(a, this.current, 0)
+  }
+
+  /** Host: drop the current photo and give the same player another one. */
+  skipPhoto() {
+    const a = this.active
+    if (this.phase !== 'turn' || !a || this.slotLocked) return
+    this.clearTimer()
+    this.held = null
+    this.slot = null
+    const next = this.pickPhoto(a)
+    if (!next) return this.finishOrLightning()
+    this.presentTurnPhoto(a, next, 0)
+  }
+
+  private get busy(): boolean {
+    return this.paused || !this.photoReady
   }
 
   place(pid: string, slot: number) {
-    if (this.phase !== 'turn' || pid !== this.activeId || this.slotLocked) return
+    if (this.phase !== 'turn' || pid !== this.activeId || this.slotLocked || this.busy) return
     const a = this.active
     if (!a) return
     this.slot = Math.max(0, Math.min(a.cards.length, Math.floor(slot)))
@@ -246,13 +316,14 @@ export class Engine {
   /** lock in the placement. `force` is used when the timer runs out. */
   lock(pid: string, force = false) {
     if (this.phase !== 'turn' || pid !== this.activeId || this.slotLocked) return
+    if (this.paused || !this.photoReady) return
     if (this.slot == null && !force) return
     this.slotLocked = true
     this.clearTimer()
     const eligible = this.challengers()
     if (!eligible.length || this.settings.challengeSeconds <= 0 || this.slot == null) return this.resolve()
     this.phase = 'challenge'
-    this.startTimer(this.settings.challengeSeconds * 1000, () => this.resolve())
+    this.armTimer(this.settings.challengeSeconds * 1000, () => this.resolve())
     this.changed()
   }
 
@@ -261,7 +332,7 @@ export class Engine {
   }
 
   challenge(pid: string, slot: number) {
-    if (this.phase !== 'challenge') return
+    if (this.phase !== 'challenge' || this.paused) return
     const p = this.player(pid)
     if (!p || p.role !== 'player' || pid === this.activeId || p.tokens <= 0) return
     if (this.challenges.some((c) => c.id === pid)) return
@@ -276,7 +347,7 @@ export class Engine {
   }
 
   vote(pid: string, slot: number) {
-    if (this.phase !== 'turn' || pid === this.activeId) return
+    if (this.phase !== 'turn' || pid === this.activeId || this.paused) return
     const a = this.active
     if (!a || !this.player(pid)) return
     this.votes.set(pid, Math.max(0, Math.min(a.cards.length, Math.floor(slot))))
@@ -327,7 +398,9 @@ export class Engine {
 
   /** Host: skip the current timer / move on. */
   advance() {
+    if (this.paused) return
     if (this.phase === 'turn') {
+      if (!this.photoReady) return
       this.lock(this.activeId ?? '', true)
     } else if (this.phase === 'challenge') this.resolve()
     else if (this.phase === 'reveal') this.nextTurn()
@@ -338,6 +411,7 @@ export class Engine {
   /** Host: skip a turn of an absent player (photo goes back to the deck). */
   skipTurn() {
     if (this.phase !== 'turn' && this.phase !== 'challenge') return
+    this.loadToken++
     if (this.current) this.deck.push(this.current)
     this.current = null
     this.nextTurn()
@@ -351,6 +425,9 @@ export class Engine {
   }
 
   endNow() {
+    this.loadToken++
+    this.paused = false
+    this.held = null
     this.pendingEnd = true
     this.clearTimer()
     this.finishOrLightning(true)
@@ -387,12 +464,27 @@ export class Engine {
     this.lightningPhoto = photo
     this.current = photo
     this.phase = 'lightning'
-    this.startTimer(10_000, () => this.resolveLightning())
+    this.photoReady = false
+    this.loadError = null
+    const token = ++this.loadToken
     this.changed()
+    photo.load().then(
+      () => {
+        if (token !== this.loadToken) return
+        this.photoReady = true
+        this.armTimer(10_000, () => this.resolveLightning())
+        this.changed()
+      },
+      () => {
+        if (token !== this.loadToken) return
+        // cannot show the photo: skip the lightning round
+        this.finish(ids)
+      },
+    )
   }
 
   guess(pid: string, year: number) {
-    if (this.phase !== 'lightning' || !this.lightningContenders.includes(pid)) return
+    if (this.phase !== 'lightning' || this.paused || !this.photoReady || !this.lightningContenders.includes(pid)) return
     this.lightningGuesses.set(pid, Math.round(year))
     if (this.lightningContenders.every((c) => this.lightningGuesses.has(c))) return this.resolveLightning()
     this.changed()
@@ -400,7 +492,7 @@ export class Engine {
 
   private resolveLightning() {
     const photo = this.lightningPhoto
-    if (!photo || this.phase !== 'lightning') return
+    if (!photo || this.phase !== 'lightning' || !this.photoReady) return
     this.clearTimer()
     const year = new Date(photo.date).getFullYear()
     const guesses = this.lightningContenders.map((id) => {
@@ -421,9 +513,20 @@ export class Engine {
   }
 
   // ---- timers --------------------------------------------------------------
+  /** Start a timer, or hold it if the game is paused (it starts on resume). */
+  private armTimer(ms: number, fn: () => void) {
+    if (this.paused) {
+      this.clearTimer()
+      this.held = { ms, fn }
+      return
+    }
+    this.startTimer(ms, fn)
+  }
+
   private startTimer(ms: number, fn: () => void) {
     this.clearTimer()
     this.timerEnd = this.now() + ms
+    this.timerFn = fn
     this.timer = setTimeout(fn, ms)
   }
 
@@ -431,10 +534,29 @@ export class Engine {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     this.timerEnd = null
+    this.timerFn = null
   }
 
   private timerMs(): number | null {
+    if (this.held) return this.held.ms
     return this.timerEnd == null ? null : Math.max(0, this.timerEnd - this.now())
+  }
+
+  pause() {
+    if (this.paused || this.phase === 'lobby' || this.phase === 'finished') return
+    if (this.timerEnd != null && this.timerFn) this.held = { ms: Math.max(0, this.timerEnd - this.now()), fn: this.timerFn }
+    this.clearTimer()
+    this.paused = true
+    this.changed()
+  }
+
+  resume() {
+    if (!this.paused) return
+    this.paused = false
+    const h = this.held
+    this.held = null
+    if (h) this.startTimer(h.ms, h.fn)
+    this.changed()
   }
 
   destroy() {
@@ -468,6 +590,9 @@ export class Engine {
       settings: this.settings,
       players,
       deckRemaining: this.deck.length,
+      paused: this.paused,
+      loading: !!this.current && !this.photoReady && !this.loadError && (this.phase === 'turn' || this.phase === 'lightning'),
+      loadError: this.loadError,
       turn:
         inTurn && this.activeId
           ? {
@@ -475,7 +600,7 @@ export class Engine {
               activeId: this.activeId,
               slot: this.slot,
               locked: this.slotLocked,
-              timerMs: this.timerMs(),
+              timerMs: this.photoReady ? this.timerMs() : null,
               challenges: this.challenges,
               votes,
             }
