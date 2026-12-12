@@ -80,6 +80,12 @@
     else if (ph === 'challenge') play('lock')
     else if (ph === 'finished') play('win')
   })
+  // auto advance: after a reveal, move on once people had time to look
+  $effect(() => {
+    if (!snap.settings.autoAdvance || snap.paused || (snap.phase !== 'reveal' && snap.phase !== 'lightning-reveal')) return
+    const t = setTimeout(() => eng.advance(), 7000)
+    return () => clearTimeout(t)
+  })
   const hhmmss = (t: number) => new Date(t).toTimeString().slice(0, 8)
 
   const marks = $derived(

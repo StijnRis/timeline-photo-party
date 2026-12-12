@@ -27,6 +27,8 @@ export interface Settings {
   deckSize: number
   allowFileDates: boolean
   allowAudience: boolean
+  /** the big screen moves on by itself after each reveal */
+  autoAdvance: boolean
   requireApproval: boolean
   password: string
 }
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   deckSize: 150,
   allowFileDates: false,
   allowAudience: true,
+  autoAdvance: false,
   requireApproval: true,
   password: '',
 }

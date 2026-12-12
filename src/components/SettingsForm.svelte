@@ -64,6 +64,10 @@
           onchange={num('challengeSeconds')}
         /><small>0 turns challenges off.</small>
       </div>
+      <label class="field check">
+        <input type="checkbox" checked={s.autoAdvance} onchange={(e) => game.setSettings({ autoAdvance: (e.target as HTMLInputElement).checked })} />
+        <span>Auto advance<small>The big screen moves on by itself after each reveal, so nobody has to press buttons.</small></span>
+      </label>
       <div class="field">
         <label for="tk">Challenge tokens</label><input id="tk" type="number" min="0" max="10" value={s.tokens} onchange={num('tokens')} /><small>
           Per player, one per challenge.
