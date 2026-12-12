@@ -17,18 +17,26 @@
   const seated = $derived(snap.players.filter((p) => p.role === 'player' && !p.pending))
   const active = $derived(snap.turn ? byId.get(snap.turn.activeId) : undefined)
   const mode = $derived(snap.settings.gameMode)
-  const hasTimeline = $derived(mode !== 'map')
-  const hasMap = $derived(mode !== 'timeline')
+  const hasTimeline = $derived(mode === 'timeline')
+  const cardMap = $derived(mode === 'map')
+  const versus = $derived(mode === 'versus')
   const PALETTE = ['#ff4fa3', '#4fd1ff', '#ffd84f', '#7dff8a', '#c58bff', '#ff9a4f', '#4fffd8', '#ff6b6b']
   const colorOf = (id: string) => PALETTE[Math.max(0, seated.findIndex((p) => p.id === id)) % PALETTE.length]
-  const mapMarkers = $derived(
-    snap.reveal?.map
-      ? [
-          ...snap.reveal.map.guesses.map((g, i) => ({ lat: g.lat, lon: g.lon, color: colorOf(g.id), label: `${i === 0 ? '🏆 ' : ''}${name(g.id)} · ${fmtKm(g.km)}` })),
-          { lat: snap.reveal.map.lat, lon: snap.reveal.map.lon, color: '#ffd84f', label: 'Here!', truth: true },
-        ]
-      : [],
-  )
+  /** map modes: the active player's cards (blue), pins and, on reveal, the real spot */
+  const mapMarkers = $derived.by(() => {
+    const out: { lat: number; lon: number; label: string; color: string; truth?: boolean }[] = []
+    const r = snap.reveal
+    if (cardMap && active) {
+      for (const c of active.cards) if (c.gps && c.id !== r?.photoId) out.push({ lat: c.gps.lat, lon: c.gps.lon, label: String(new Date(c.date).getFullYear()), color: '#4fd1ff' })
+    }
+    if (snap.phase === 'reveal' && r?.map) {
+      r.map.guesses.forEach((g, i) => out.push({ lat: g.lat, lon: g.lon, color: colorOf(g.id), label: `${i === 0 && versus ? '🏆 ' : ''}${name(g.id)} · ${fmtKm(g.km)}` }))
+      out.push({ lat: r.map.lat, lon: r.map.lon, color: '#ffd84f', label: 'Here!', truth: true })
+    } else if (cardMap && snap.turn?.pin) {
+      out.push({ lat: snap.turn.pin.lat, lon: snap.turn.pin.lon, color: '#ff4fa3', label: `${active?.name ?? ''}’s pin` })
+    }
+    return out
+  })
   const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
   let showQr = $state(false)
   let confirmEnd = $state(false)
@@ -68,7 +76,7 @@
     <b class="code">{game.code}</b>
     <span class="tag">Turn {snap.turn?.n ?? '–'}</span>
     <span class="tag">🃏 {snap.deckRemaining} photos left</span>
-    <span class="tag">{mode === 'map' ? '📍 map' : mode === 'both' ? '🗓️+📍 both' : '🗓️ timeline'}</span>
+    <span class="tag">{mode === 'versus' ? '📍 map versus' : mode === 'map' ? '📍 map' : '🗓️ timeline'}</span>
     <span class="tag">first to {snap.settings.cardsToWin} cards</span>
     <span class="grow"></span>
     {#each $ui.reactions as r (r.key)}<span class="react" style="left:{10 + ((r.key.charCodeAt(0) * 7) % 70)}%" title={r.name}>{r.emoji}</span>{/each}
@@ -116,18 +124,18 @@
           <div class="row" style="justify-content:center;gap:1.5rem">
             {#if active}{#if $ui.avatars[active.id]}<img class="avatar lg" src={$ui.avatars[active.id]} alt="" />{/if}{/if}
             <h2 style="margin:0;font-size:2rem">
-              {#if mode === 'map'}📍 Where was this photo taken?{:else if mode === 'both'}{active ? `${active.name}: when? Everyone: where?` : 'Waiting…'}{:else}{active ? `${active.name}, where does this go?` : 'Waiting…'}{/if}
+              {#if versus}📍 Where was this photo taken?{:else if cardMap}{active ? `${active.name}, where was this taken?` : 'Waiting…'}{:else}{active ? `${active.name}, where does this go?` : 'Waiting…'}{/if}
             </h2>
             {#if snap.turn}<Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />{/if}
           </div>
         {:else if snap.phase === 'challenge'}
           <div class="row" style="justify-content:center;gap:1.5rem">
-            <h2 style="margin:0;font-size:2rem">{hasTimeline ? `⚡ Think ${active?.name} is wrong? Challenge now!` : '📍 Last pins…'}</h2>
+            <h2 style="margin:0;font-size:2rem">{versus ? '📍 Last pins…' : `⚡ Think ${active?.name} is wrong? Challenge now!`}</h2>
             {#if snap.turn}<Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />{/if}
           </div>
         {/if}
 
-        {#if hasMap && (snap.phase === 'turn' || snap.phase === 'challenge') && snap.turn}
+        {#if versus && (snap.phase === 'turn' || snap.phase === 'challenge') && snap.turn}
           <div class="center muted">
             📍 Pinned {snap.turn.guessed.length}/{seated.length}: {snap.turn.guessed.map(name).join(', ') || 'nobody yet'}
           </div>
@@ -144,14 +152,20 @@
             <div class="reveal" class:ok={r.correct} class:steal={r.stolen}>
               <div class="date">{fmtDate(r.date)}</div>
               {#if r.hasTime}<div class="muted">Taken at {fmtTime(r.date)}</div>{/if}
-              {#if hasTimeline}
+              {#if !versus}
                 <div class="verdict">
                   {#if r.correct}✅ Correct! {name(snap.turn?.activeId)} keeps it
                   {:else if r.stolen}🏴‍☠️ {name(r.awardedTo)} steals it!
                   {:else}❌ Nope, the card is gone{/if}
                 </div>
               {/if}
-              {#if hasMap}
+              {#if cardMap && r.map}
+                <div class="muted">
+                  {name(snap.turn?.activeId)}’s pin: {r.map.guesses.find((g) => g.id === snap.turn?.activeId) ? fmtKm(r.map.guesses.find((g) => g.id === snap.turn?.activeId)!.km) : 'none'} ·
+                  closest card: {r.map.nearestCardKm != null ? fmtKm(r.map.nearestCardKm) : 'none'}
+                </div>
+              {/if}
+              {#if versus}
                 <div class="verdict" class:mapv={!r.map?.winnerId} style="color:var(--green)">
                   {#if r.map?.winnerId}📍 {name(r.map.winnerId)} was closest ({fmtKm(r.map.guesses[0].km)})!{:else}📍 Nobody pinned the map{/if}
                 </div>
@@ -177,8 +191,11 @@
           </div>
         {/if}
 
-        {#if snap.phase === 'reveal' && snap.reveal?.map}
-          <GeoMap markers={mapMarkers} height="min(46vh, 420px)" />
+        {#if (versus && snap.phase === 'reveal' && snap.reveal?.map) || (cardMap && snap.turn && snap.phase !== 'lightning' && snap.phase !== 'lightning-reveal')}
+          <div class="panel">
+            {#if cardMap}<div class="muted" style="margin-bottom:.3rem">{active?.name}’s map: blue = their cards, the new pin has to be closer to the real spot than all of them</div>{/if}
+            <GeoMap markers={mapMarkers} height="min(46vh, 420px)" />
+          </div>
         {/if}
 
         {#if hasTimeline && active && snap.turn && snap.phase !== 'lightning' && snap.phase !== 'lightning-reveal'}

@@ -389,7 +389,7 @@ export class HostGame {
       const people = (faces: Float32Array[]) => (h ? matchPeople(faces, roster, similarity, thr) : [])
       for (const ph of this.pool) ph.people = people(ph.faces)
 
-      const needGps = e.usesMap
+      const needGps = !e.usesTimeline
       let deck: Photo[] = needGps ? this.pool.filter((p) => p.gps) : [...this.pool]
       const totalFound = this.pool.length + this.library.length
       const lib = needGps ? this.library.filter((it) => it.a.gps) : this.library
@@ -419,7 +419,7 @@ export class HostGame {
       if (!deck.length) return this.fail('No photos yet. Load a photo folder or let players upload photos.')
       e.deck = []
       e.addToDeck(deck)
-      if (!e.start()) return this.fail(`Not enough photos (${deck.length}). Need at least ${seated.length * (e.usesTimeline ? e.settings.startingCards : 0) + 1}${needGps ? ' with a location' : ''}.`)
+      if (!e.start()) return this.fail(`Not enough photos (${deck.length}). Need at least ${seated.length * (e.versus ? 0 : e.settings.startingCards) + 1}${needGps ? ' with a location' : ''}.`)
       this.sync()
       return true
     } finally {

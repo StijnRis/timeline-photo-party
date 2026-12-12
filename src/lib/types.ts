@@ -1,7 +1,11 @@
 export type PhotoMode = 'mixed' | 'never-self' | 'always-self'
 
-/** timeline: place the photo on your timeline. map: pin where it was taken. both: all at once. */
-export type GameMode = 'timeline' | 'map' | 'both'
+/**
+ * timeline: place the photo on your timeline by date.
+ * map: your cards sit on a map; your pin must be closer to the real spot than all of them.
+ * versus: everybody pins at once and the closest pin wins the card.
+ */
+export type GameMode = 'timeline' | 'map' | 'versus'
 
 export interface LatLon {
   lat: number
@@ -60,6 +64,8 @@ export interface CardPub {
   id: string
   date: number
   hasTime: boolean
+  /** where the photo was taken (map modes) */
+  gps?: LatLon | null
 }
 
 export interface PlayerPub {
@@ -77,6 +83,8 @@ export interface MapReveal extends LatLon {
   /** every guess, closest first */
   guesses: { id: string; lat: number; lon: number; km: number }[]
   winnerId: string | null
+  /** map mode: distance of the closest card the player already had (the pin had to beat it) */
+  nearestCardKm: number | null
 }
 
 export interface RevealPub {
@@ -117,8 +125,10 @@ export interface Snapshot {
     /** ms until current timer ends (null = no timer) */
     timerMs: number | null
     challenges: { id: string; slot: number }[]
-    /** players that locked in a map guess (the guess itself stays secret) */
+    /** versus: players that locked in a map guess (the guess itself stays secret) */
     guessed: string[]
+    /** map: the active player's locked pin */
+    pin: LatLon | null
     votes: number[]
   }
   reveal: RevealPub | null
