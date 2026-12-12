@@ -20,8 +20,8 @@ Chosen in the lobby:
 | Mode | How you win a card |
 | --- | --- |
 | 🗓️ **Timeline** | Place the photo in the right gap of your timeline (with challenges and steals, see below) |
-| 📍 **Map** | Everybody pins on a map where they think the photo was taken. The **closest pin** wins the card |
-| 🗓️📍 **Both** | Both at once: the active player places the photo on their timeline while everyone pins the map. The timeline winner and the closest pin each get the card |
+| 📍 **Map** | Like the timeline, but your cards sit on a map. You pin where the new photo was taken; it is right when your pin is **closer to the real spot than every card you already have**. Others can challenge with their own pin and steal the card |
+| 📍 **Map versus** | Everybody plays at once: all players pin the map and the **closest pin** wins the card. No personal board, no tokens |
 
 Map modes only use photos with GPS location data in their EXIF. Phones leave out photos without a location when picking, and in a folder library they are skipped. Map tiles come from OpenStreetMap, so the map needs internet access.
 
