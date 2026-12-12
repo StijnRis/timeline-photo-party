@@ -178,7 +178,7 @@
             {/if}
           </div>
           {#if $ui.currentUrl}
-            <img src={$ui.currentUrl} alt="Mystery card to place on the timeline" />
+            <img class="mystery" src={$ui.currentUrl} alt="Mystery card to place on the timeline" />
           {:else if snap.loadError}
             <div class="status err-box">
               <div style="font-size:2.4rem">⚠️</div>
@@ -298,7 +298,7 @@
         <div class="toolbar row">
           <button class={snap.paused ? 'pink small' : 'ghost small'} onclick={() => game.togglePause()} title="Pause (P)">{snap.paused ? '▶' : '⏸'}</button>
           <button class="ghost small" onclick={() => (sidebar = sidebar ? null : 'settings')} title="Settings and log">
-            ⚙ Settings{problems ? ` ⚠${problems}` : ''}
+            ⚙{problems ? ` ⚠${problems}` : ''}
           </button>
           <button class="ghost small" onclick={() => (showQr = !showQr)} title="Join">📱</button>
           <button
@@ -467,7 +467,7 @@
     min-height: 0;
     flex: 1;
   }
-  .photo img {
+  .photo img.mystery {
     position: absolute;
     inset: 0;
     width: 100%;

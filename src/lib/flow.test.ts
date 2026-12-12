@@ -189,6 +189,19 @@ describe('a whole round over the wire', () => {
     host.destroy()
   })
 
+  it('refuses photos beyond the per-player limit and tells the phone', async () => {
+    const [a] = await twoPlayers()
+    for (let from = 12; from < 20_005; from += 200) {
+      a.send({ t: 'meta', items: Array.from({ length: Math.min(200, 20_005 - from) }, (_, k) => ({ id: `x${from + k}`, date: 1_400_000_000_000 + k, hasTime: false, dateSource: 'exif' as const, gps: null })) })
+    }
+    await flush()
+    expect(host.engine.players[0].photosReady).toBe(20_000)
+    const refused = a.received.flatMap((m) => (m.t === 'meta-ack' ? (m.refused ?? []) : []))
+    expect(refused.length).toBe(5)
+    expect(a.received.some((m) => m.t === 'meta-ack' && m.limit === 20_000)).toBe(true)
+    host.destroy()
+  })
+
   it('shows who is still uploading, with the numbers from both sides', async () => {
     const [a] = await twoPlayers()
     a.send({ t: 'progress', p: { done: 6, total: 12, sent: 12, elapsedMs: 3000, readMs: 4, running: true } })

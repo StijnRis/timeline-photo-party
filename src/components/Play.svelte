@@ -79,7 +79,7 @@
 
   // keep the phone-library counters in sync with host acknowledgements
   $effect(() => {
-    lib.ack($ui.acked)
+    lib.ack($ui.acked, $ui.refused, $ui.limit)
   })
 
   async function onSelfie(e: Event, slot: number) {

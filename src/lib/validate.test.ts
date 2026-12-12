@@ -63,6 +63,7 @@ describe('isValidHostMsg', () => {
       { t: 'denied', reason: 'no' },
       { t: 'want', id: 'p1' },
       { t: 'meta-ack', ids: ['a', 'b'] },
+      { t: 'meta-ack', ids: ['a'], refused: ['a'], limit: 20000 },
       { t: 'snap', snap },
       { t: 'welcome', playerId: 'p', token: 't', role: 'player', have: [], started: false },
       { t: 'auth-proof', pub: new ArrayBuffer(65), sig: new ArrayBuffer(64) },
