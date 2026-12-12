@@ -3,6 +3,7 @@
   import Host from './components/Host.svelte'
   import Play from './components/Play.svelte'
   import { normalizeCode } from './lib/format'
+  import { BUILD, versionFull } from './lib/version'
 
   function parse(h: string) {
     const [path] = h.replace(/^#\/?/, '').split('?')
@@ -26,3 +27,17 @@
 {:else}
   <Home />
 {/if}
+
+<div class="version">{versionFull(BUILD)}</div>
+
+<style>
+  .version {
+    position: fixed;
+    left: 6px;
+    bottom: 4px;
+    z-index: 5;
+    font-size: 0.7rem;
+    opacity: 0.55;
+    pointer-events: none;
+  }
+</style>

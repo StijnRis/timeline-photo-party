@@ -43,8 +43,10 @@ const CLIENT_CHECKS: { [K in ClientMsg['t']]: Check } = {
     (x.token === null || isStr(x.token, 64)) &&
     isStr(x.name, 200) &&
     (x.role === 'player' || x.role === 'audience') &&
-    isStr(x.password, 200),
-  profile: (x) => x.avatar === null || (isStr(x.avatar, 30000)),
+    isStr(x.password, 200) &&
+    // a phone on an older build has no number: the host still answers it with the version popup
+    (x.build === undefined || isNum(x.build)),
+  profile: (x) => x.avatar === null || isStr(x.avatar, 30000),
   faces: (x) => isEmbeddings(x.embeddings, 6),
   meta: (x) => Array.isArray(x.items) && x.items.length <= 200 && x.items.every(isMeta),
   'photo-data': (x) => isStr(x.id, 64) && isBuf(x.data, MAX_PHOTO_BYTES),
@@ -71,6 +73,7 @@ const HOST_CHECKS: { [K in HostMsg['t']]: Check } = {
     typeof x.started === 'boolean',
   pending: () => true,
   denied: (x) => isStr(x.reason, 500),
+  version: (x) => isNum(x.build),
   kicked: () => true,
   snap: (x) => isObj(x.snap) && isStr(x.snap.phase, 20) && isStr(x.snap.code, 20) && Array.isArray(x.snap.players) && isObj(x.snap.settings),
   'meta-ack': (x) => Array.isArray(x.ids) && x.ids.length <= 1000 && x.ids.every((i) => isStr(i, 64)),

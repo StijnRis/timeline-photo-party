@@ -163,7 +163,7 @@ export interface MetaItem {
 }
 
 export type ClientMsg =
-  | { t: 'hello'; token: string | null; name: string; role: Role; password: string }
+  | { t: 'hello'; token: string | null; name: string; role: Role; password: string; /** build of the phone, the host refuses a different one */ build: number }
   /** sent once the player is let in and has set up their profile */
   | { t: 'profile'; avatar: string | null }
   | { t: 'faces'; embeddings: ArrayBuffer[] }
@@ -186,6 +186,8 @@ export type HostMsg =
   | { t: 'welcome'; playerId: string; token: string; role: Role; have: string[]; started: boolean }
   | { t: 'pending' }
   | { t: 'denied'; reason: string }
+  /** the phone runs a different build than the host: nobody gets in until both are refreshed */
+  | { t: 'version'; build: number }
   | { t: 'kicked' }
   | { t: 'snap'; snap: Snapshot }
   | { t: 'meta-ack'; ids: string[] }

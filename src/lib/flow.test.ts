@@ -92,6 +92,17 @@ describe('joining', () => {
     host.destroy()
   })
 
+  it('refuses a phone on a different build and tells it the host version', async () => {
+    setup()
+    const a = new Phone(host, 'c1')
+    a.game.start()
+    a.send({ t: 'hello', token: null, name: 'Ann', role: 'player', password: '', build: 1 })
+    await flush()
+    expect(a.received.some((m) => m.t === 'version')).toBe(true)
+    expect(host.engine.players).toHaveLength(0)
+    host.destroy()
+  })
+
   it('ignores messages from a connection that never said hello', async () => {
     setup()
     const a = new Phone(host, 'c1')

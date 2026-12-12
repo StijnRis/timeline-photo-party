@@ -27,6 +27,7 @@ function pwaFiles(): Plugin {
 // Relative base so the build works on GitHub Pages under /timeline-photo-party/
 export default defineConfig({
   base: './',
+  define: { __BUILD_TIME__: buildId },
   plugins: [svelte(), pwaFiles()],
   build: { chunkSizeWarningLimit: 4000 },
   test: {

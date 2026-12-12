@@ -1,8 +1,9 @@
 import { writable, get, type Writable } from 'svelte/store'
 import { ClientNet, type ClientTransport } from './net'
+import { BUILD } from './version'
 import type { ClientMsg, HostMsg, Role, Snapshot } from './types'
 
-export type Stage = 'connecting' | 'joining' | 'pending' | 'joined' | 'denied' | 'kicked'
+export type Stage = 'connecting' | 'joining' | 'pending' | 'joined' | 'denied' | 'kicked' | 'version'
 
 export interface ClientUi {
   stage: Stage
@@ -10,6 +11,8 @@ export interface ClientUi {
   /** last network error type (e.g. peer-unavailable), shown while connecting */
   error: string
   reason: string
+  /** build the host runs, known once it answers with a version mismatch */
+  hostBuild: number
   snap: Snapshot | null
   me: { id: string; role: Role } | null
   /** ids of photos the host has acknowledged */
@@ -74,7 +77,18 @@ export class ClientGame {
     net: ClientTransport = new ClientNet(code, fp),
   ) {
     this.tokenKey = `tpp-token-${code}`
-    this.ui = writable<ClientUi>({ stage: 'connecting', online: false, error: '', reason: '', snap: null, me: null, acked: [], started: false, at: 0 })
+    this.ui = writable<ClientUi>({
+      stage: 'connecting',
+      online: false,
+      error: '',
+      reason: '',
+      hostBuild: 0,
+      snap: null,
+      me: null,
+      acked: [],
+      started: false,
+      at: 0,
+    })
     this.net = net
     this.net.onFail = (reason) => {
       this.forget()
@@ -136,6 +150,7 @@ export class ClientGame {
       name: info?.name ?? '',
       role: info?.role ?? 'player',
       password: info?.password ?? '',
+      build: BUILD,
     })
   }
 
@@ -162,6 +177,10 @@ export class ClientGame {
       case 'denied':
         this.forget()
         this.patch({ stage: 'denied', reason: m.reason })
+        break
+      case 'version':
+        this.patch({ stage: 'version', hostBuild: m.build })
+        this.net.destroy()
         break
       case 'kicked':
         this.forget()
