@@ -140,10 +140,10 @@ export class HostNet {
     }
     dc.on('close', gone)
     dc.on('error', gone)
-    // a connection that never says hello is dropped
+    // a connection that never says hello is dropped, but only after long enough to fill in the join form and take selfies
     setTimeout(() => {
       if (!(conn as Conn & { hello?: boolean }).hello && dc.open) dc.close()
-    }, 15000)
+    }, 10 * 60_000)
   }
 
   markHello(conn: Conn) {
