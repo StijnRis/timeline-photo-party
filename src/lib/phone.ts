@@ -257,7 +257,7 @@ export class PhoneLibrary {
       }
       void savePhonePhoto(game.code, id, { file, meta: light })
       try {
-        const a = await analyzeFile(file, { faces: ready, allowFileDate: false })
+        const a = await analyzeFile(file, { faces: ready })
         const thumb = await (await resizeToJpeg(file, 256, 0.6)).arrayBuffer()
         const meta: MetaItem = {
           ...light,

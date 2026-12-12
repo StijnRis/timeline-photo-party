@@ -1,3 +1,5 @@
+import { fmtDate, MONTHS as MON } from './format'
+
 export interface StatInput {
   owner: string
   date: number | null
@@ -31,8 +33,6 @@ export function periodUnit(min: number, max: number): PeriodUnit {
   const span = max - min
   return span <= 62 * DAY ? 'day' : span <= 3 * 365 * DAY ? 'month' : 'year'
 }
-
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 function buildPeriods(dates: number[]): { unit: PeriodUnit; buckets: { label: string; short: string; count: number }[] } {
   if (!dates.length) return { unit: 'year', buckets: [] }
@@ -75,7 +75,7 @@ export function fmtSpan(min: number, max: number): string {
   const a = new Date(min)
   const b = new Date(max)
   const unit = periodUnit(min, max)
-  const full = (d: Date) => `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`
+  const full = (d: Date) => fmtDate(d.getTime())
   if (unit === 'year') return a.getFullYear() === b.getFullYear() ? String(a.getFullYear()) : `${a.getFullYear()} → ${b.getFullYear()}`
   if (unit === 'month') {
     if (a.getFullYear() === b.getFullYear())
