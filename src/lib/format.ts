@@ -26,16 +26,15 @@ export function randomId(len = 8): string {
     .slice(0, len)
 }
 
-const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-export function randomRoomCode(len = 6): string {
-  const a = new Uint8Array(len)
+/** `len` random decimal digits (room codes and passwords). */
+export function randomDigits(len: number): string {
+  const a = new Uint32Array(len)
   crypto.getRandomValues(a)
-  return Array.from(a, (b) => ROOM_ALPHABET[b % ROOM_ALPHABET.length]).join('')
+  return Array.from(a, (n) => n % 10).join('')
 }
 
+export const randomRoomCode = () => randomDigits(10)
+
 export function normalizeCode(s: string): string {
-  return s
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '')
-    .replace(/[01IO]/g, '')
+  return s.replace(/\D/g, '')
 }

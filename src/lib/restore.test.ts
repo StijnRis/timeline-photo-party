@@ -111,7 +111,7 @@ describe('host crash and resume', () => {
     const first = new HostGame('RES123', new FakeHostNet())
     first.wire()
     await first.prepareIdentity()
-    first.setSettings({ requireApproval: false, startingCards: 1, cardsToWin: 3, tokens: 1 })
+    first.setSettings({ requireApproval: false, password: '', startingCards: 1, cardsToWin: 3, tokens: 1 })
     // phones live in separate browsers: give each its own storage
     const stores = [memoryStorage(), memoryStorage()]
     const phones = [new Phone(first, 'c1'), new Phone(first, 'c2')]

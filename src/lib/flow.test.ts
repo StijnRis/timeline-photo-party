@@ -18,7 +18,7 @@ let host: HostGame
 function setup(settings: Parameters<HostGame['setSettings']>[0] = {}) {
   host = new HostGame('ABC123', new FakeHostNet())
   host.wire()
-  host.setSettings({ requireApproval: false, ...settings })
+  host.setSettings({ requireApproval: false, password: '', ...settings })
 }
 
 const snapOf = (p: Phone): Snapshot | null => p.game.snapshot

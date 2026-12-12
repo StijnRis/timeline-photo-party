@@ -30,7 +30,7 @@
 
   <form class="panel col" onsubmit={join}>
     <label for="code">Join a game with a room code or pasted link</label>
-    <input id="code" bind:value={code} placeholder="ABC123" autocomplete="off" autocapitalize="characters" class="code center" style="font-size:1.6rem" />
+    <input id="code" bind:value={code} placeholder="0123456789" autocomplete="off" inputmode="numeric" class="code center" style="font-size:1.6rem" />
     <button class="pink big" disabled={code.trim().length < 4}>Join</button>
   </form>
 
