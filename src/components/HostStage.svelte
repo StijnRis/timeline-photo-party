@@ -8,6 +8,7 @@
   import GeoMap from './GeoMap.svelte'
   import SettingsForm from './SettingsForm.svelte'
   import { fmtKm } from '../lib/geo'
+  import { play, isMuted, setMuted } from '../lib/sound'
 
   let { game }: { game: HostGame } = $props()
   const ui = game.ui
@@ -55,6 +56,18 @@
     loadingSince = Date.now()
     const i = setInterval(() => (loadingFor = Math.round((Date.now() - loadingSince) / 1000)), 500)
     return () => clearInterval(i)
+  })
+  let muted = $state(isMuted())
+  let lastPhase = ''
+  $effect(() => {
+    const ph = snap.phase
+    if (ph === lastPhase) return
+    const prev = lastPhase
+    lastPhase = ph
+    if (!prev) return // don't play on first render
+    if (ph === 'reveal' && snap.reveal) play(snap.reveal.correct ? 'correct' : 'wrong')
+    else if (ph === 'challenge') play('lock')
+    else if (ph === 'finished') play('win')
   })
   const hhmmss = (t: number) => new Date(t).toTimeString().slice(0, 8)
 
@@ -262,6 +275,7 @@
           <button class={snap.paused ? 'pink small' : 'ghost small'} onclick={() => game.togglePause()} title="Pause (P)">{snap.paused ? '▶' : '⏸'}</button>
           <button class="ghost small" onclick={() => (sidebar = sidebar ? null : 'settings')} title="Settings and log">⚙ Settings{problems ? ` ⚠${problems}` : ''}</button>
           <button class="ghost small" onclick={() => (showQr = !showQr)} title="Join">📱</button>
+          <button class="ghost small" onclick={() => { muted = !muted; setMuted(muted); if (!muted) play('lock') }} title={muted ? 'Unmute sounds' : 'Mute sounds'}>{muted ? '🔇' : '🔊'}</button>
           <button class="ghost small" onclick={fullscreen} title="Fullscreen">⛶</button>
           {#if confirmEnd}
               <button class="pink small" onclick={() => eng.endNow()}>Really end</button>
