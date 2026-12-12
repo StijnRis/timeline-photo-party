@@ -163,7 +163,15 @@ export interface MetaItem {
 }
 
 export type ClientMsg =
-  | { t: 'hello'; token: string | null; name: string; role: Role; password: string }
+  | {
+      t: 'hello'
+      token: string | null
+      name: string
+      role: Role
+      password: string
+      /** always null now; host screens opened before the profile step still insist on it */
+      avatar: null
+    }
   /** sent once the player is let in and has set up their profile */
   | { t: 'profile'; avatar: string | null }
   | { t: 'faces'; embeddings: ArrayBuffer[] }
