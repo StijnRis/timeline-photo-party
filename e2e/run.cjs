@@ -238,7 +238,7 @@ async function main() {
   )
   console.log('phones analysed')
   await host.page.setInputFiles('input[webkitdirectory]', path.join(tmp, 'library'))
-  await host.page.waitForSelector('text=Folder indexed', { timeout: 900000 })
+  await host.page.waitForSelector('text=Folder scanned', { timeout: 900000 })
   await sleep(1500)
   await host.page.screenshot({ path: path.join(OUT, '1-lobby.png'), fullPage: true })
   const lobbyText = await host.page.innerText('body')

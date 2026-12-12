@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cosineSimilarity, filterCandidates, hamming, matchPeople, selectPhotos, type Candidate } from './selection'
+import { cosineSimilarity, filterCandidates, hamming, matchPeople, selectPhotos, spreadSample, type Candidate } from './selection'
 
 const MONTH = 30 * 24 * 3600 * 1000
 let n = 0
@@ -80,6 +80,80 @@ describe('matchPeople', () => {
     const you = new Float32Array([0, 1, 0])
     const out = matchPeople([new Float32Array([0.9, 0.1, 0])], [{ id: 'me', embeddings: [me] }, { id: 'you', embeddings: [you] }], cosineSimilarity, 0.8)
     expect(out).toEqual(['me'])
+  })
+  it('credits a face to the player it resembles most, not to every lookalike', () => {
+    const anna = new Float32Array([1, 0.2, 0])
+    const bob = new Float32Array([1, 0.5, 0])
+    const face = new Float32Array([1, 0.45, 0])
+    const roster = [{ id: 'anna', embeddings: [anna] }, { id: 'bob', embeddings: [bob] }]
+    expect(matchPeople([face], roster, cosineSimilarity, 0.8)).toEqual(['bob'])
+    // two different faces still credit two players
+    expect(matchPeople([face, new Float32Array([1, 0.1, 0])], roster, cosineSimilarity, 0.8)).toEqual(['anna', 'bob'])
+  })
+})
+
+describe('spreadSample', () => {
+  const DAY = 24 * 3600 * 1000
+  const T0 = 1_400_000_000_000
+  const home = { lat: 52.0, lon: 4.0 }
+  const friend = { lat: 52.004, lon: 4.004 } // ~500 m away
+  const france = { lat: 46.5, lon: 2.5 }
+  const japan = { lat: 35.7, lon: 139.7 }
+  let k = 0
+  const item = (days: number, gps: { lat: number; lon: number } | null) => ({ id: `s${k++}`, date: T0 + days * DAY, gps })
+  const seeded = (seed = 1) => {
+    let x = seed
+    return () => ((x = (x * 1664525 + 1013904223) % 4294967296) / 4294967296)
+  }
+
+  it('returns everything when there is no need to sample', () => {
+    const a = [item(1, null), item(2, null)]
+    expect(spreadSample(a, 5)).toHaveLength(2)
+    expect(spreadSample(a, 0)).toHaveLength(0)
+  })
+
+  it('adapts to the date range: a busy week does not crowd out a few years', () => {
+    const items = [...Array.from({ length: 900 }, (_, i) => item(2000 + (i % 7), null)), ...Array.from({ length: 60 }, (_, i) => item(i * 30, null))]
+    const out = spreadSample(items, 40, seeded())
+    const early = out.filter((c) => (c.date - T0) / DAY < 1900)
+    expect(early.length).toBeGreaterThanOrEqual(20)
+  })
+
+  it('separates a house from its neighbour, and treats Japan like France', () => {
+    const items = [
+      ...Array.from({ length: 300 }, () => item(10, home)),
+      ...Array.from({ length: 300 }, () => item(10, friend)),
+      ...Array.from({ length: 300 }, () => item(10, france)),
+      ...Array.from({ length: 300 }, () => item(10, japan)),
+    ]
+    const out = spreadSample(items, 8, seeded(3))
+    const at = (g: { lat: number; lon: number }) => out.filter((c) => c.gps === g).length
+    expect(at(home)).toBeGreaterThanOrEqual(1)
+    expect(at(friend)).toBeGreaterThanOrEqual(1)
+    expect(at(france)).toBeGreaterThanOrEqual(1)
+    expect(at(japan)).toBeGreaterThanOrEqual(1)
+    // a faraway place is not worth more than another faraway place
+    expect(Math.abs(at(france) - at(japan))).toBeLessThanOrEqual(2)
+  })
+
+  it('every prefix of the result is spread out, and seeds are respected', () => {
+    const items = Array.from({ length: 500 }, (_, i) => item(i, null))
+    const out = spreadSample(items, 10, seeded(5))
+    const first4 = out.slice(0, 4).map((c) => c.date).sort((a, b) => a - b)
+    expect(first4[3] - first4[0]).toBeGreaterThan(250 * DAY)
+    const seed = [item(0, null)]
+    const more = spreadSample(items, 3, seeded(5), seed)
+    expect(more.every((c) => c.date - T0 > 100 * DAY)).toBe(true)
+  })
+
+  it('handles 25000 photos quickly', () => {
+    const rng = seeded(9)
+    const items = Array.from({ length: 25000 }, () => item(rng() * 4000, rng() < 0.8 ? { lat: 40 + rng() * 10, lon: rng() * 10 } : null))
+    const t = Date.now()
+    const out = spreadSample(items, 450, rng)
+    expect(out).toHaveLength(450)
+    expect(new Set(out.map((c) => c.id)).size).toBe(450)
+    expect(Date.now() - t).toBeLessThan(8000)
   })
 })
 

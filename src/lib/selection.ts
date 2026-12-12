@@ -3,9 +3,13 @@
  * and on the presenter (for the USB library) and can be unit tested.
  */
 
+import type { LatLon } from './types'
+
 export interface Candidate {
   id: string
   date: number | null
+  /** where it was taken, when known */
+  gps?: LatLon | null
   /** 16 hex chars, 64 bit difference hash */
   hash: string
   /** variance of laplacian, higher = sharper */
@@ -45,10 +49,83 @@ export function hamming(a: string, b: string): number {
   return d
 }
 
-const MONTH_MS = 30 * 24 * 3600 * 1000
+/** Places further apart than this all count as equally "somewhere else". */
+const FAR_M = 50_000
+/** Scale of "the same spot": a house and its neighbour are already different places. */
+const NEAR_M = 100
 
-export function monthBucket(date: number): number {
-  return Math.floor(date / MONTH_MS)
+/**
+ * Pick `count` items that are spread over time and over places (farthest-point sampling).
+ * Each pick is the item furthest from everything chosen so far, where the distance is
+ * the time gap relative to the whole date range plus a place gap that is logarithmic
+ * (500 m already differs from home, 5 km more so) and saturates at FAR_M, so Japan and
+ * France are both just "another place". The spread adapts to whatever range there is.
+ * `seed` are items that are already chosen. The result is in pick order, so any prefix
+ * is spread out too.
+ */
+export function spreadSample<T extends { date: number | null; gps?: LatLon | null }>(items: T[], count: number, rng: () => number = Math.random, seed: T[] = []): T[] {
+  const n = items.length
+  if (count <= 0 || !n) return []
+  if (n <= count) return items.slice()
+  const all = [...items, ...seed]
+  let lo = Infinity
+  let hi = -Infinity
+  for (const c of all) {
+    const d = c.date as number
+    if (d < lo) lo = d
+    if (d > hi) hi = d
+  }
+  const range = Math.max(1, hi - lo)
+  const rad = Math.PI / 180
+  const t = new Float64Array(all.length)
+  const lat = new Float64Array(all.length)
+  const lon = new Float64Array(all.length)
+  const cosLat = new Float64Array(all.length)
+  const has = new Uint8Array(all.length)
+  all.forEach((c, i) => {
+    t[i] = ((c.date as number) - lo) / range
+    if (c.gps) {
+      has[i] = 1
+      lat[i] = c.gps.lat * rad
+      lon[i] = c.gps.lon * rad
+      cosLat[i] = Math.cos(lat[i])
+    }
+  })
+  const norm = Math.log1p(FAR_M / NEAR_M)
+  const dist = (i: number, j: number) => {
+    let d = Math.abs(t[i] - t[j])
+    if (has[i] && has[j]) {
+      const h = Math.sin((lat[j] - lat[i]) / 2) ** 2 + cosLat[i] * cosLat[j] * Math.sin((lon[j] - lon[i]) / 2) ** 2
+      const m = 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)))
+      d += Math.min(1, Math.log1p(m / NEAR_M) / norm)
+    }
+    return d
+  }
+  const minD = new Float64Array(n).fill(Infinity)
+  const taken = new Uint8Array(n)
+  const out: T[] = []
+  const absorb = (j: number) => {
+    for (let i = 0; i < n; i++) if (!taken[i]) minD[i] = Math.min(minD[i], dist(i, j))
+  }
+  for (let s = 0; s < seed.length; s++) absorb(n + s)
+  while (out.length < count) {
+    let best = -1
+    let bestKey = -1
+    for (let i = 0; i < n; i++) {
+      if (taken[i]) continue
+      // a little noise so equally good picks (and runs of one trip) vary between games
+      const key = (Number.isFinite(minD[i]) ? minD[i] : 1e9) * (0.7 + 0.6 * rng()) + rng() * 1e-9
+      if (key > bestKey) {
+        bestKey = key
+        best = i
+      }
+    }
+    if (best < 0) break
+    taken[best] = 1
+    out.push(items[best])
+    absorb(best)
+  }
+  return out
 }
 
 function shuffle<T>(arr: T[], rng: () => number): T[] {
@@ -124,74 +201,48 @@ export function selectPhotos(items: Candidate[], o: SelectOptions): Candidate[] 
   const people = o.people ?? []
   const minPer = o.minPerPerson ?? Math.max(1, Math.floor(o.count / Math.max(people.length * 2, 1)))
 
-  // 1. people coverage, spread over time for each person
+  // 1. people coverage, spread over time and place for each person
   for (const pid of shuffle(people, rng)) {
-    const mine = shuffle(
-      pool.filter((c) => c.people.includes(pid)),
-      rng,
-    )
-    let got = [...chosen.values()].filter((c) => c.people.includes(pid)).length
-    // prefer photos from months not yet represented for this person
-    const usedMonths = new Set([...chosen.values()].filter((c) => c.people.includes(pid)).map((c) => monthBucket(c.date as number)))
-    for (const c of mine) {
-      if (got >= minPer || chosen.size >= o.count) break
-      if (chosen.has(c.id)) continue
-      const m = monthBucket(c.date as number)
-      if (usedMonths.has(m) && mine.some((x) => !chosen.has(x.id) && !usedMonths.has(monthBucket(x.date as number)))) continue
-      chosen.set(c.id, c)
-      usedMonths.add(m)
-      got++
-    }
+    const mine = pool.filter((c) => c.people.includes(pid) && !chosen.has(c.id))
+    const have = [...chosen.values()].filter((c) => c.people.includes(pid))
+    const want = Math.min(minPer - have.length, o.count - chosen.size)
+    if (want <= 0) continue
+    for (const c of spreadSample(mine, want, rng, have)) chosen.set(c.id, c)
   }
 
-  // 2. fill round-robin over months
-  const buckets = new Map<number, Candidate[]>()
-  for (const c of shuffle(pool, rng)) {
-    if (chosen.has(c.id)) continue
-    const b = monthBucket(c.date as number)
-    if (!buckets.has(b)) buckets.set(b, [])
-    buckets.get(b)!.push(c)
-  }
-  // months already represented are served last
-  const have = new Map<number, number>()
-  for (const c of chosen.values()) {
-    const b = monthBucket(c.date as number)
-    have.set(b, (have.get(b) ?? 0) + 1)
-  }
-  while (chosen.size < o.count && buckets.size) {
-    const order = shuffle([...buckets.keys()], rng).sort((a, b) => (have.get(a) ?? 0) - (have.get(b) ?? 0))
-    let progressed = false
-    for (const b of order) {
-      if (chosen.size >= o.count) break
-      const list = buckets.get(b)!
-      const c = list.pop()
-      if (c) {
-        chosen.set(c.id, c)
-        have.set(b, (have.get(b) ?? 0) + 1)
-        progressed = true
-      }
-      if (!list.length) buckets.delete(b)
-    }
-    if (!progressed) break
-  }
+  // 2. fill the rest, spread over time and place
+  const rest = pool.filter((c) => !chosen.has(c.id))
+  for (const c of spreadSample(rest, o.count - chosen.size, rng, [...chosen.values()])) chosen.set(c.id, c)
   return [...chosen.values()]
 }
 
-/** Which players appear in a photo, given its face embeddings. */
+/**
+ * Which players appear in a photo, given its face embeddings. A face belongs to the one
+ * player it resembles most (if that is above the threshold), so two lookalike players
+ * are not both credited for the same face.
+ */
 export function matchPeople(
   faces: Float32Array[],
   roster: { id: string; embeddings: Float32Array[] }[],
   similarity: (a: Float32Array, b: Float32Array) => number,
   threshold = 0.5,
 ): string[] {
-  const out: string[] = []
-  for (const p of roster) {
-    if (!p.embeddings.length) continue
-    let best = 0
-    for (const f of faces) for (const e of p.embeddings) best = Math.max(best, similarity(f, e))
-    if (best >= threshold) out.push(p.id)
+  const found = new Set<string>()
+  for (const f of faces) {
+    let top: string | null = null
+    let best = threshold
+    for (const p of roster) {
+      for (const e of p.embeddings) {
+        const sim = similarity(f, e)
+        if (sim >= best && (top === null || sim > best)) {
+          best = sim
+          top = p.id
+        }
+      }
+    }
+    if (top) found.add(top)
   }
-  return out
+  return roster.filter((p) => found.has(p.id)).map((p) => p.id)
 }
 
 export function cosineSimilarity(a: Float32Array, b: Float32Array): number {

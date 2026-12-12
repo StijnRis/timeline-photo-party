@@ -20,6 +20,12 @@
   const maxYear = $derived(Math.max(1, ...st.byPeriod.map((y) => y.count)))
   const nameOf = (id: string) => (id === 'library' ? '📁 Folder' : ($ui.snap.players.find((p) => p.id === id)?.name ?? '?'))
   const sources = $derived(Object.entries(st.bySource).sort((a, b) => b[1].count - a[1].count))
+  const prep = $derived($ui.prep)
+  const prepEta = $derived.by(() => {
+    if (!prep || prep.done < 3) return ''
+    const sec = Math.round(((Date.now() - prep.startedAt) / prep.done) * (prep.total - prep.done) / 1000)
+    return sec > 60 ? `~${Math.round(sec / 60)} min left` : `~${sec}s left`
+  })
   const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 8)
 
   async function copy() {
@@ -115,9 +121,9 @@
     {#if ix.total}
       <div class="bar"><i style="width:{(ix.done / ix.total) * 100}%"></i></div>
       <div class="muted" style="font-size:.85rem">
-        {ix.running ? 'Indexing folder' : 'Folder indexed'} {ix.done}/{ix.total} {eta}
-        · {$ui.libraryCount} usable{ix.skipped ? ` · ${ix.skipped} skipped (no date or unreadable)` : ''}
-        · {ix.faces ? 'face recognition on' : 'face recognition unavailable'}
+        {ix.running ? 'Scanning folder' : 'Folder scanned'} {ix.done}/{ix.total} {eta}
+        · {$ui.libraryCount} usable{ix.skipped ? ` · ${ix.skipped} skipped (no date)` : ''}
+        · faces are read for a spread-out selection when the game starts
       </div>
     {/if}
 
@@ -195,7 +201,22 @@
   </button>
 </div>
 
+{#if prep}
+  <div class="prep col center">
+    <h1>Getting the photos ready…</h1>
+    <div class="slide">
+      {#if $ui.slide}<img src={$ui.slide} alt="" />{:else}<span style="font-size:4rem">📸</span>{/if}
+    </div>
+    <div class="bar" style="width:min(90vw,520px)"><i style="width:{(prep.done / Math.max(1, prep.total)) * 100}%"></i></div>
+    <div class="muted">Looking through {prep.done}/{prep.total} photos picked from across the years and places {prepEta}</div>
+    <button class="pink big" onclick={() => game.startGame()}>▶ Start now with the photos that are ready</button>
+  </div>
+{/if}
+
 <style>
+  .prep { position: fixed; inset: 0; z-index: 20; background: var(--bg); justify-content: center; align-items: center; gap: 1rem; padding: 1rem; text-align: center; }
+  .slide { width: min(90vw, 520px); height: min(50vh, 400px); display: grid; place-items: center; }
+  .slide img { max-width: 100%; max-height: 100%; border-radius: 16px; box-shadow: 0 8px 30px #0008; animation: pop .4s; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .6rem; }
   .tile { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: .7rem; display: flex; flex-direction: column; align-items: center; }
   .tile b { font-size: 1.6rem; text-align: center; }

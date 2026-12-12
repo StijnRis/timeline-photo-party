@@ -80,17 +80,6 @@ export function sharpness(bitmap: ImageBitmap): number {
   return sum2 / n - mean * mean
 }
 
-export async function readDate(file: File): Promise<{ date: number; hasTime: boolean; source: 'exif' } | null> {
-  try {
-    const tags = await exifr.parse(file, { pick: ['DateTimeOriginal', 'CreateDate'] })
-    const d: Date | undefined = tags?.DateTimeOriginal ?? tags?.CreateDate
-    if (d instanceof Date && !isNaN(d.getTime()) && d.getFullYear() > 1990) return { date: d.getTime(), hasTime: true, source: 'exif' }
-  } catch {
-    /* no exif */
-  }
-  return null
-}
-
 export async function readGps(file: Blob): Promise<{ lat: number; lon: number } | null> {
   try {
     const g = await exifr.gps(file)
@@ -99,6 +88,25 @@ export async function readGps(file: Blob): Promise<{ lat: number; lon: number } 
     /* no gps */
   }
   return null
+}
+
+export interface FileMeta {
+  /** EXIF capture time, null when the file has none */
+  date: number | null
+  gps: { lat: number; lon: number } | null
+}
+
+/** Date and GPS in one cheap read of the file header (no image decoding). */
+export async function readMeta(file: Blob): Promise<FileMeta> {
+  try {
+    const t = await exifr.parse(file, { gps: true, pick: ['DateTimeOriginal', 'CreateDate', 'GPSLatitude', 'GPSLongitude', 'GPSLatitudeRef', 'GPSLongitudeRef'] })
+    const d: Date | undefined = t?.DateTimeOriginal ?? t?.CreateDate
+    const date = d instanceof Date && !isNaN(d.getTime()) && d.getFullYear() > 1990 ? d.getTime() : null
+    const ok = Number.isFinite(t?.latitude) && Number.isFinite(t?.longitude) && !(t.latitude === 0 && t.longitude === 0)
+    return { date, gps: ok ? { lat: t.latitude, lon: t.longitude } : null }
+  } catch {
+    return { date: null, gps: null }
+  }
 }
 
 async function decode(file: File, maxSide: number): Promise<ImageBitmap> {
@@ -117,11 +125,10 @@ export interface AnalyzeOptions {
 }
 
 export async function analyzeFile(file: File, o: AnalyzeOptions): Promise<Analysis> {
-  const exif = await readDate(file)
-  const gps = await readGps(file)
-  let date: number | null = exif?.date ?? null
-  let dateSource: Analysis['dateSource'] = exif ? 'exif' : null
-  let hasTime = !!exif
+  const { date: exifDate, gps } = await readMeta(file)
+  let date: number | null = exifDate
+  let dateSource: Analysis['dateSource'] = exifDate != null ? 'exif' : null
+  let hasTime = exifDate != null
   if (date == null && o.allowFileDate && file.lastModified) {
     date = file.lastModified
     dateSource = 'file'

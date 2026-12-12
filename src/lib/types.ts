@@ -117,6 +117,8 @@ export interface Snapshot {
   players: PlayerPub[]
   deckRemaining: number
   paused: boolean
+  /** the host is analysing the photo folder before the first turn: phones show the rules */
+  preparing: boolean
   /** the photo for this turn is being fetched from a phone / disk */
   loading: boolean
   loadError: string | null

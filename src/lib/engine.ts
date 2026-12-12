@@ -60,6 +60,8 @@ export class Engine {
   reveal: RevealPub | null = null
   winnerIds: string[] = []
   notice: string | null = null
+  /** set by the host while it analyses the photo folder after Start */
+  preparing = false
   /** cards shown on the big screen: id -> photo (kept for thumbnails) */
   history = new Map<string, Photo>()
 
@@ -690,6 +692,7 @@ export class Engine {
       players,
       deckRemaining: this.deck.length,
       paused: this.paused,
+      preparing: this.preparing,
       loading: !!this.current && !this.photoReady && !this.loadError && (this.phase === 'turn' || this.phase === 'lightning'),
       loadError: this.loadError,
       turn:

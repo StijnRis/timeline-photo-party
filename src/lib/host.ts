@@ -2,13 +2,13 @@ import { writable, get, type Writable } from 'svelte/store'
 import { Engine, type Photo } from './engine'
 import { HostNet, type Conn } from './net'
 import { createIdentity } from './identity'
-import { cachedAnalysis, IMAGE_RE, resizeToJpeg, type Analysis } from './analyze'
+import { cachedAnalysis, IMAGE_RE, readMeta, resizeToJpeg, type Analysis } from './analyze'
 import { loadHuman, similarity } from './faces'
-import { matchPeople, selectPhotos, type Candidate } from './selection'
+import { matchPeople, selectPhotos, spreadSample, type Candidate } from './selection'
 import { randomId, randomRoomCode } from './format'
 import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
 import { computeStats, type PhotoStats } from './stats'
-import { DEFAULT_SETTINGS, type ClientMsg, type MetaItem, type Settings, type Snapshot } from './types'
+import { DEFAULT_SETTINGS, type ClientMsg, type LatLon, type MetaItem, type Settings, type Snapshot } from './types'
 
 export interface Reaction {
   key: string
@@ -21,9 +21,15 @@ export interface IndexState {
   done: number
   total: number
   skipped: number
-  faces: boolean
   startedAt: number
   finished: boolean
+}
+
+/** Progress of the analysis of the folder photos that were picked after Start. */
+export interface PrepState {
+  done: number
+  total: number
+  startedAt: number
 }
 
 export interface HostUi {
@@ -36,6 +42,9 @@ export interface HostUi {
   currentUrl: string | null
   reactions: Reaction[]
   index: IndexState
+  prep: PrepState | null
+  /** a random folder photo shown while preparing (never one of the photos picked for the game) */
+  slide: string | null
   libraryCount: number
   playerPhotos: number
   error: string | null
@@ -68,16 +77,26 @@ interface MetaPhoto {
   thumb: Blob
 }
 
+/** A folder photo: date and place come from a cheap header read, `a` only once it was analysed in full. */
 interface LibItem {
   file: File
-  a: Analysis
+  exifDate: number | null
+  gps: LatLon | null
+  a?: Analysis
 }
+
+const dateOf = (it: LibItem, allowFileDates: boolean): number | null => it.exifDate ?? (allowFileDates && it.file.lastModified ? it.file.lastModified : null)
 
 const MAX_PLAYERS = 12
 const MAX_AUDIENCE = 60
 /** safety net only (memory on the presenter), not a game limit */
 const MAX_PHOTOS_PER_PLAYER = 10000
 const FETCH_TIMEOUT_MS = 25000
+/** folder photos that get analysed in full, as a multiple of the deck size (filters drop some of them) */
+const SUBSET_FACTOR = 3
+const SCAN_WORKERS = 6
+const ANALYSE_WORKERS = 3
+const SLIDE_MS = 2500
 
 /** The data channel may hand binary data over as ArrayBuffer or as a typed-array view; normalise. */
 export function toBuffer(x: unknown): ArrayBuffer | null {
@@ -101,6 +120,9 @@ export class HostGame {
   private statsTimer: ReturnType<typeof setTimeout> | null = null
   private library: LibItem[] = []
   private abortIndex = false
+  private scan: Promise<void> = Promise.resolve()
+  private prepStop: (() => void) | null = null
+  private slideTimer: ReturnType<typeof setInterval> | null = null
   private raf: ReturnType<typeof setTimeout> | null = null
   private wake: { release(): Promise<void> } | null = null
 
@@ -116,7 +138,9 @@ export class HostGame {
       urls: {},
       currentUrl: null,
       reactions: [],
-      index: { running: false, done: 0, total: 0, skipped: 0, faces: false, startedAt: 0, finished: false },
+      index: { running: false, done: 0, total: 0, skipped: 0, startedAt: 0, finished: false },
+      prep: null,
+      slide: null,
       libraryCount: 0,
       playerPhotos: 0,
       error: null,
@@ -505,7 +529,10 @@ export class HostGame {
     const people = (faces: Float32Array[]) => (ready && roster.length ? matchPeople(faces, roster, similarity, thr) : [])
     return computeStats([
       ...this.metas.map((m) => ({ owner: m.ownerId, date: m.date, faces: m.faces.length, hasLocation: !!m.gps, people: people(m.faces) })),
-      ...this.library.map((l) => ({ owner: 'library', date: l.a.date, faces: l.a.faces.length, hasLocation: !!l.a.gps, people: people(l.a.faces) })),
+      ...this.library.flatMap((l) => {
+        const date = dateOf(l, this.engine.settings.allowFileDates)
+        return date == null ? [] : [{ owner: 'library', date, faces: l.a?.faces.length ?? 0, hasLocation: !!l.gps, people: l.a ? people(l.a.faces) : [] }]
+      }),
     ])
   }
 
@@ -521,30 +548,36 @@ export class HostGame {
   }
 
   // ---- USB / folder library ----------------------------------------------------------
-  async indexLibrary(files: File[]) {
+  /**
+   * Scan the folder: read only date and place from each file header (fast, no decoding).
+   * The expensive analysis (decoding, faces) happens after Start, on a spread-out subset.
+   */
+  indexLibrary(files: File[]) {
     const images = files.filter((f) => IMAGE_RE.test(f.name) || f.type.startsWith('image/'))
     this.abortIndex = false
-    const s = this.engine.settings
-    const faces = !!(await this.ensureFaces())
-    const ix: IndexState = { running: true, done: 0, total: images.length, skipped: 0, faces, startedAt: Date.now(), finished: false }
-    this.library = []
+    const allow = this.engine.settings.allowFileDates
+    const ix: IndexState = { running: true, done: 0, total: images.length, skipped: 0, startedAt: Date.now(), finished: false }
+    const library: LibItem[] = []
+    this.library = library
     this.patch({ index: { ...ix }, libraryCount: 0 })
-    for (const file of images) {
-      if (this.abortIndex) break
-      try {
-        const a = await cachedAnalysis(file, { faces, allowFileDate: s.allowFileDates })
-        if (a.date != null) this.library.push({ file, a })
-        else ix.skipped++
-      } catch {
-        ix.skipped++
+    const queue = images.slice().reverse()
+    const worker = async () => {
+      for (let file = queue.pop(); file && !this.abortIndex; file = queue.pop()) {
+        const m = await readMeta(file)
+        const it: LibItem = { file, exifDate: m.date, gps: m.gps }
+        library.push(it)
+        if (dateOf(it, allow) == null) ix.skipped++
+        ix.done++
+        if (ix.done % 50 === 0) this.patch({ index: { ...ix }, libraryCount: ix.done - ix.skipped })
       }
-      ix.done++
-      if (ix.done % 4 === 0 || ix.done === ix.total) this.patch({ index: { ...ix }, libraryCount: this.library.length })
     }
-    ix.running = false
-    ix.finished = true
-    this.statsSoon()
-    this.patch({ index: { ...ix }, libraryCount: this.library.length })
+    this.scan = Promise.all(Array.from({ length: SCAN_WORKERS }, worker)).then(() => {
+      ix.running = false
+      ix.finished = !this.abortIndex
+      this.statsSoon()
+      this.patch({ index: { ...ix }, libraryCount: ix.done - ix.skipped })
+    })
+    return this.scan
   }
 
   cancelIndex() {
@@ -557,14 +590,99 @@ export class HostGame {
     return h
   }
 
+  // ---- preparing the folder photos --------------------------------------------------------
+  /**
+   * Pick about SUBSET_FACTOR x deckSize folder photos spread over time and place and analyse
+   * them (this is the slow part). Starting early (prepStop) uses whatever is finished.
+   */
+  private async analyseSubset(faces: boolean) {
+    const e = this.engine
+    const allow = e.settings.allowFileDates
+    const needGps = !e.usesTimeline
+    const usable = this.library.filter((it) => dateOf(it, allow) != null && (!needGps || it.gps))
+    const picked = spreadSample(
+      usable.map((it) => ({ it, date: dateOf(it, allow), gps: it.gps })),
+      e.settings.deckSize * SUBSET_FACTOR,
+    ).map((x) => x.it)
+    const todo = picked.filter((it) => !it.a)
+    if (!todo.length) return
+    const prep: PrepState = { done: 0, total: todo.length, startedAt: Date.now() }
+    let stopped = false
+    const stop = new Promise<void>((resolve) => {
+      this.prepStop = () => {
+        stopped = true
+        resolve()
+      }
+    })
+    e.preparing = true
+    this.patch({ prep: { ...prep } })
+    this.sync()
+    this.startSlides(new Set(picked))
+    // spread-out order: any prefix of `todo` is already a good spread
+    const queue = todo.slice().reverse()
+    const worker = async () => {
+      for (let it = queue.pop(); it && !stopped; it = queue.pop()) {
+        try {
+          it.a = await cachedAnalysis(it.file, { faces, allowFileDate: allow })
+        } catch {
+          /* unreadable photo: skip it */
+        }
+        prep.done++
+        this.patch({ prep: { ...prep } })
+      }
+    }
+    await Promise.race([Promise.all(Array.from({ length: ANALYSE_WORKERS }, worker)), stop])
+  }
+
+  private endPrep() {
+    this.prepStop = null
+    if (this.slideTimer) clearInterval(this.slideTimer)
+    this.slideTimer = null
+    const old = get(this.ui).slide
+    if (old) URL.revokeObjectURL(old)
+    if (this.engine.preparing || get(this.ui).prep) {
+      this.engine.preparing = false
+      this.patch({ prep: null, slide: null })
+      this.sync()
+    }
+  }
+
+  /** Show random folder photos while waiting, never one of those picked for the game (no spoilers). */
+  private startSlides(exclude: Set<LibItem>) {
+    const pool = this.library.filter((it) => !exclude.has(it)).map((it) => it.file)
+    if (!pool.length) return
+    const next = async () => {
+      try {
+        const url = URL.createObjectURL(await resizeToJpeg(pool[Math.floor(Math.random() * pool.length)], 640, 0.7))
+        if (!this.slideTimer) return URL.revokeObjectURL(url)
+        const old = get(this.ui).slide
+        this.patch({ slide: url })
+        if (old) URL.revokeObjectURL(old)
+      } catch {
+        /* skip this one */
+      }
+    }
+    this.slideTimer = setInterval(next, SLIDE_MS)
+    void next()
+  }
+
   // ---- starting ---------------------------------------------------------------------------
   async startGame(): Promise<boolean> {
+    // pressed again while the folder photos are being analysed: go with what is ready
+    if (this.prepStop) {
+      this.prepStop()
+      return true
+    }
     const e = this.engine
     this.patch({ starting: true, error: null })
     try {
       const seated = e.players.filter((p) => p.role === 'player' && !p.pending)
       if (!seated.length) return this.fail('Wait for at least one player to join.')
       const h = await this.ensureFaces()
+      // the folder scan stops here: what it has read so far is what we pick from
+      this.abortIndex = true
+      await this.scan
+      await this.analyseSubset(!!h)
       const roster = seated.map((p) => ({ id: p.id, embeddings: p.embeddings }))
       const thr = e.settings.faceThreshold
       const people = (faces: Float32Array[]) => (h ? matchPeople(faces, roster, similarity, thr) : [])
@@ -577,7 +695,7 @@ export class HostGame {
       for (const m of this.metas) {
         if (!e.player(m.ownerId) || (needGps && !m.gps)) continue
         const ppl = people(m.faces)
-        cands.push({ id: m.id, date: m.date, hash: m.hash, sharp: m.sharp, w: m.w, h: m.h, people: ppl, owner: m.ownerId })
+        cands.push({ id: m.id, date: m.date, gps: m.gps, hash: m.hash, sharp: m.sharp, w: m.w, h: m.h, people: ppl, owner: m.ownerId })
         makers.set(m.id, () => ({
           id: m.id,
           clientId: m.clientId,
@@ -592,18 +710,19 @@ export class HostGame {
         }))
       }
       this.library.forEach((it, i) => {
-        if (needGps && !it.a.gps) return
+        const a = it.a
+        if (!a || a.date == null || (needGps && !a.gps)) return
         const id = `lib-${i}`
-        const ppl = people(it.a.faces)
-        cands.push({ id, date: it.a.date, hash: it.a.hash, sharp: it.a.sharp, w: it.a.w, h: it.a.h, people: ppl, owner: 'library' })
+        const ppl = people(a.faces)
+        cands.push({ id, date: a.date, gps: a.gps, hash: a.hash, sharp: a.sharp, w: a.w, h: a.h, people: ppl, owner: 'library' })
         let full: Promise<Blob> | null = null
         makers.set(id, () => ({
           id,
-          date: it.a.date as number,
-          hasTime: it.a.hasTime,
-          gps: it.a.gps ?? null,
+          date: a.date as number,
+          hasTime: a.hasTime,
+          gps: a.gps ?? null,
           ownerId: null,
-          faces: it.a.faces,
+          faces: a.faces,
           people: ppl,
           load: () => {
             full ??= resizeToJpeg(it.file, 1600, 0.82).catch((err) => {
@@ -633,6 +752,7 @@ export class HostGame {
       this.sync()
       return true
     } finally {
+      this.endPrep()
       this.patch({ starting: false })
     }
   }

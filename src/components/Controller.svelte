@@ -92,7 +92,21 @@
       <div class="panel center" style="border-color:var(--red)">⚠️ The host is sorting out a photo problem.</div>
     {/if}
 
-    {#if snap.phase === 'lobby'}
+    {#if snap.phase === 'lobby' && snap.preparing}
+      <div class="panel col" style="margin:auto 0">
+        <h2 class="center">📸 Get ready!</h2>
+        <p class="muted center">The host is picking the photos…</p>
+        {#if versus}
+          <p>📍 Everybody pins where each photo was taken at the same time. The closest pin wins the card.</p>
+        {:else if snap.settings.gameMode === 'map'}
+          <p>📍 Your cards sit on a map. Pin where the new photo was taken: closer to the real spot than all your cards wins it.</p>
+        {:else}
+          <p>🗓️ Put the photo in the right place on your timeline by date.</p>
+        {/if}
+        <p>🃏 First to {snap.settings.cardsToWin} cards wins. You have {snap.settings.turnSeconds} s per turn.</p>
+        {#if !versus}<p>⚡ After someone locks in, spend a token to challenge. If they were wrong and you were right, you steal the card.</p>{/if}
+      </div>
+    {:else if snap.phase === 'lobby'}
       <div class="panel center col" style="margin:auto 0">
         <div style="font-size:2.6rem">🎉</div>
         <h2>You’re in!</h2>
