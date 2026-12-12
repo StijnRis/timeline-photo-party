@@ -41,7 +41,7 @@
   const modeText: Record<PhotoMode, string> = {
     mixed: 'Most photos are random, some are photos you are in.',
     'never-self': 'You never get photos you uploaded or are in.',
-    'always-self': 'You only get photos you are in (needs 3 selfies to work well).',
+    'always-self': 'You only get photos you are in (needs selfies to work well, ideally 3).',
   }
 </script>
 

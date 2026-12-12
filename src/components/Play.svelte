@@ -14,7 +14,6 @@
   const lib = new PhoneLibrary()
 
   const SELFIE_STEPS = ['Look straight at the camera', 'Smile or pull a face 😄', 'Turn your head a little to the side']
-  const NEEDED = 3
 
   let name = $state(localStorage.getItem('tpp-name') ?? '')
   let role = $state<Role>('player')
@@ -32,7 +31,6 @@
   const taken = $derived(selfies.filter((s) => s?.ok || (skipFaces && s)).length)
   const nextSlot = $derived(selfies.findIndex((s) => !(s?.ok || (skipFaces && s))))
   const embeddings = $derived(selfies.flatMap((s) => (s?.emb ? [s.emb] : [])))
-  const selfiesDone = $derived(taken >= NEEDED)
   const hadFailure = $derived(selfies.some((s) => s && !s.ok))
 
   function sendFaces() {
@@ -146,9 +144,9 @@
         </div>
         {#if role === 'player'}
           <div class="col">
-            <b>Take 3 selfies</b>
+            <b>Add up to 3 selfies <span class="muted" style="font-weight:400">(optional)</span></b>
             <div class="muted" style="font-size:.85rem">
-              We use them to recognise you in photos, so you can get photos you’re in (or never get them). Three different ones make it much more reliable.
+              We use them to recognise you in photos, so you can get photos you’re in (or never get them). You can join with 0, 1, 2 or 3 selfies; three different ones make it much more reliable.
             </div>
             <div class="row" style="gap:.6rem;flex-wrap:nowrap">
               {#each selfies as s, i}
@@ -159,7 +157,7 @@
                 </label>
               {/each}
             </div>
-            {#if nextSlot >= 0}<div style="color:var(--yellow)">Selfie {nextSlot + 1}: {SELFIE_STEPS[nextSlot]}. Tap the highlighted frame.</div>{:else}<div style="color:var(--green)">✓ All three done. Tap a frame to retake one.</div>{/if}
+            {#if nextSlot >= 0}<div style="color:var(--yellow)">{taken === 0 ? 'Optional: ' : ''}Selfie {nextSlot + 1}: {SELFIE_STEPS[nextSlot]}. Tap the highlighted frame.</div>{:else}<div style="color:var(--green)">✓ All three done. Tap a frame to retake one.</div>{/if}
             {#if selfieNote}<div class="muted" style="font-size:.85rem">{selfieNote}</div>{/if}
             {#if hadFailure && !skipFaces && filled >= 1}
               <button type="button" class="ghost small" onclick={() => (skipFaces = true)}>Face not found? Continue without face recognition</button>
@@ -174,7 +172,7 @@
           <input id="pw" bind:value={password} placeholder="optional" autocomplete="off" />
         </div>
       </div>
-      <button class="pink big" disabled={!name.trim() || selfieBusy || (role === 'player' && !selfiesDone)}>{role === 'player' && !selfiesDone ? `Take ${NEEDED - taken} more selfie${NEEDED - taken === 1 ? '' : 's'} to join` : 'Join'}</button>
+      <button class="pink big" disabled={!name.trim() || selfieBusy}>{role === 'player' && taken === 0 ? 'Join without selfies' : 'Join'}</button>
       {#if !$ui.online}<div class="err center">Connection lost, reconnecting…</div>{/if}
     </form>
   {:else if $ui.stage === 'joined' && $ui.me}
