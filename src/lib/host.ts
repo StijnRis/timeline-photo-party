@@ -5,6 +5,7 @@ import { cachedAnalysis, IMAGE_RE, resizeToJpeg, type Analysis } from './analyze
 import { loadHuman, similarity } from './faces'
 import { matchPeople, selectPhotos, type Candidate } from './selection'
 import { randomId, randomRoomCode } from './format'
+import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
 import { DEFAULT_SETTINGS, type ClientMsg, type Settings, type Snapshot } from './types'
 
 export interface Reaction {
@@ -59,6 +60,7 @@ export class HostGame {
   private library: LibItem[] = []
   private urlCache = new Map<string, Promise<string>>()
   private abortIndex = false
+  private badPasswords: number[] = []
   private raf: ReturnType<typeof setTimeout> | null = null
   private wake: { release(): Promise<void> } | null = null
 
@@ -133,7 +135,8 @@ export class HostGame {
     const avatars: Record<string, string> = {}
     for (const p of this.engine.players) if (p.avatar) avatars[p.id] = p.avatar
     this.patch({ snap, at: performance.now(), avatars, playerPhotos: this.pool.length })
-    this.net.broadcast({ t: 'snap', snap })
+    // only to peers that joined (passed hello and any password); never include the password
+    this.net.broadcast({ t: 'snap', snap: publicSnapshot(snap) }, (c) => this.playerByConn.has(c.id))
     this.syncUrls()
   }
 
@@ -202,6 +205,7 @@ export class HostGame {
   }
 
   private onMessage(conn: Conn, msg: ClientMsg) {
+    if (!isValidClientMsg(msg)) return
     if (msg.t === 'ping') return conn.send({ t: 'pong' })
     if (msg.t === 'hello') return this.onHello(conn, msg)
     const pid = this.playerByConn.get(conn.id)
@@ -260,11 +264,21 @@ export class HostGame {
       e.setConnected(existing.id, true)
       if (existing.pending) conn.send({ t: 'pending' })
       else conn.send({ t: 'welcome', playerId: existing.id, token: existing.token, role: existing.role, have: this.havePhotos(existing.id), started: e.locked })
-      conn.send({ t: 'snap', snap: e.snapshot() })
+      conn.send({ t: 'snap', snap: publicSnapshot(e.snapshot()) })
       return
     }
+    // one player per connection; a second hello without a valid token is ignored
+    if (this.playerByConn.has(conn.id)) return
     const s = e.settings
-    if (s.password && msg.password !== s.password) return this.deny(conn, 'Wrong password.')
+    if (s.password) {
+      const now = Date.now()
+      this.badPasswords = this.badPasswords.filter((t) => now - t < 60_000)
+      if (this.badPasswords.length >= 5) return this.deny(conn, 'Too many wrong passwords. Try again in a minute.')
+      if (!safeEqual(msg.password, s.password)) {
+        this.badPasswords.push(now)
+        return this.deny(conn, 'Wrong password.')
+      }
+    }
     let role = msg.role
     if (role === 'audience' && !s.allowAudience) return this.deny(conn, 'This room does not allow spectators.')
     if (role === 'player' && e.locked) role = s.allowAudience ? 'audience' : role

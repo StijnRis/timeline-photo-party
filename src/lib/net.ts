@@ -1,5 +1,6 @@
 import { Peer, type DataConnection } from 'peerjs'
 import type { ClientMsg, HostMsg } from './types'
+import { isValidClientMsg } from './validate'
 
 const PREFIX = 'tpp-'
 
@@ -81,8 +82,12 @@ export class HostNet {
     })
     dc.on('data', (d) => {
       conn.lastSeen = Date.now()
-      const msg = d as ClientMsg
-      if (msg && typeof msg === 'object' && 't' in msg) this.onMessage(conn, msg)
+      if (!isValidClientMsg(d)) return
+      try {
+        this.onMessage(conn, d)
+      } catch (err) {
+        console.warn('bad message from peer', err)
+      }
     })
     const gone = () => {
       if (this.conns.delete(conn.id)) this.onClose(conn)
@@ -104,8 +109,9 @@ export class HostNet {
     for (const c of this.conns.values()) if (now - c.lastSeen > 30000) c.close()
   }
 
-  broadcast(msg: HostMsg) {
-    for (const c of this.conns.values()) c.send(msg)
+  /** Send to every open connection, or only those accepted by `filter`. */
+  broadcast(msg: HostMsg, filter?: (c: Conn) => boolean) {
+    for (const c of this.conns.values()) if (!filter || filter(c)) c.send(msg)
   }
 
   destroy() {
