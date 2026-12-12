@@ -18,8 +18,6 @@ export interface Candidate {
   h: number
   /** ids of people recognised in the photo (may be empty) */
   people: string[]
-  /** who shared it (a player id, or 'library'); used to keep contributions balanced */
-  owner?: string
 }
 
 export interface SelectOptions {
@@ -32,8 +30,6 @@ export interface SelectOptions {
   /** people that should be covered */
   people?: string[]
   rng?: () => number
-  /** cap on photos taken from any one owner so one person with 3000 photos doesn't dominate */
-  maxPerOwner?: number
 }
 
 export function hamming(a: string, b: string): number {
@@ -182,25 +178,14 @@ export function filterCandidates(items: Candidate[], o: SelectOptions): Candidat
 }
 
 /**
- * Pick `count` photos:
+ * Pick `count` photos, whoever holds them (one phone, the folder or all of them):
  *  1. guarantee a minimum per known person,
  *  2. fill by round-robin over months so no single trip dominates.
  */
 export function selectPhotos(items: Candidate[], o: SelectOptions): Candidate[] {
   const rng = o.rng ?? Math.random
-  let pool = filterCandidates(items, o)
+  const pool = filterCandidates(items, o)
   if (pool.length <= o.count) return pool
-  if (o.maxPerOwner) {
-    // only trim when there is more than we need, so small contributors are never cut
-    const seen = new Map<string, number>()
-    const trimmed = shuffle(pool, rng).filter((c) => {
-      const k = c.owner ?? ''
-      const n = (seen.get(k) ?? 0) + 1
-      seen.set(k, n)
-      return n <= (o.maxPerOwner as number)
-    })
-    if (trimmed.length >= o.count) pool = trimmed
-  }
 
   const chosen = new Map<string, Candidate>()
   const people = o.people ?? []

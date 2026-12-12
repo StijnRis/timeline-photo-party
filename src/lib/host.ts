@@ -834,7 +834,7 @@ export class HostGame {
       for (const m of this.metas) {
         if (!e.player(m.ownerId) || (needGps && !m.gps)) continue
         const ppl = people(m.faces)
-        cands.push({ id: m.id, date: m.date, gps: m.gps, hash: m.hash, sharp: m.sharp, w: m.w, h: m.h, people: ppl, owner: m.ownerId })
+        cands.push({ id: m.id, date: m.date, gps: m.gps, hash: m.hash, sharp: m.sharp, w: m.w, h: m.h, people: ppl })
         makers.set(m.id, () => this.photoFromMeta(m, ppl))
       }
       this.library.forEach((it, i) => {
@@ -842,7 +842,7 @@ export class HostGame {
         if (!a || a.date == null || (needGps && !a.gps)) return
         const id = `lib-${i}`
         const ppl = people(a.faces)
-        cands.push({ id, date: a.date, gps: a.gps, hash: a.hash, sharp: a.sharp, w: a.w, h: a.h, people: ppl, owner: 'library' })
+        cands.push({ id, date: a.date, gps: a.gps, hash: a.hash, sharp: a.sharp, w: a.w, h: a.h, people: ppl })
         let full: Promise<Blob> | null = null
         makers.set(id, () => ({
           id,
@@ -865,13 +865,11 @@ export class HostGame {
       if (!cands.length && needGps && totalFound)
         return this.fail(`None of the ${totalFound} photos has a location (GPS). Switch to timeline mode or use photos with location tags.`)
       if (!cands.length) return this.fail('No photos yet. Load a photo folder or let players share photos.')
-      const owners = new Set(cands.map((c) => c.owner)).size
       const count = e.settings.deckSize
       const chosen = selectPhotos(cands, {
         count,
         people: seated.map((p) => p.id),
         minPixels: 100_000,
-        maxPerOwner: owners > 1 ? Math.ceil((count * 1.5) / owners) : undefined,
       })
       const deck = chosen.map((c) => makers.get(c.id)!())
       e.deck = []
