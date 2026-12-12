@@ -11,6 +11,7 @@
     interactive = false,
     vertical = false,
     compact = false,
+    big = false,
     highlight = null,
     onpick,
   }: {
@@ -23,6 +24,8 @@
     interactive?: boolean
     vertical?: boolean
     compact?: boolean
+    /** large uncropped thumbnails for the big screen */
+    big?: boolean
     highlight?: string | null
     onpick?: (slot: number) => void
   } = $props()
@@ -30,7 +33,7 @@
   const maxVotes = $derived(Math.max(1, ...votes))
 </script>
 
-<div class="tl" class:vertical class:compact>
+<div class="tl" class:vertical class:compact class:big>
   {#each Array(cards.length + 1) as _, slot}
     <button
       class="slot"
@@ -63,7 +66,11 @@
   .tl.vertical { flex-direction: column; overflow-x: visible; }
   .card { flex: none; background: var(--card); border: 2px solid var(--line); border-radius: 14px; overflow: hidden; width: 150px; text-align: center; animation: pop .3s; scroll-snap-align: center; }
   .vertical .card { width: 100%; }
-  .card img { display: block; width: 100%; height: 100px; object-fit: cover; }
+  .card img { display: block; width: 100%; height: 100px; object-fit: contain; background: #0006; }
+  .big .card { width: auto; min-width: 140px; display: flex; flex-direction: column; justify-content: space-between; }
+  .big .card img { width: auto; max-width: 38vw; height: clamp(160px, 26vh, 360px); margin: 0 auto; }
+  .big .d { font-size: 1.15rem; }
+  .big .slot { width: 44px; }
   .vertical .card img { display: none; }
   .card.hl { border-color: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 40%, transparent); }
   .d { padding: .5em; font-weight: 700; font-size: .95rem; }
