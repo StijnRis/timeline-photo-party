@@ -21,6 +21,9 @@ export interface PhoneState {
   total: number
   stored: number
   acked: number
+  /** photos the host refused because it keeps at most `limit` per player */
+  refused: number
+  limit: number
   /** photos fully analysed so far (only the ones the host picked) */
   analysed: number
   skipped: number
@@ -61,6 +64,8 @@ export class PhoneLibrary {
       total: 0,
       stored: 0,
       acked: 0,
+      refused: 0,
+      limit: 0,
       analysed: 0,
       skipped: 0,
       faces: null,
@@ -92,9 +97,9 @@ export class PhoneLibrary {
   }
 
   /** the host confirmed these ids */
-  ack(ids: string[]) {
+  ack(ids: string[], refused: string[] = [], limit = 0) {
     for (const id of ids) this.acked.add(id)
-    this.set({ acked: this.acked.size })
+    this.set({ acked: this.acked.size - refused.length, refused: refused.length, limit })
   }
 
   markHave(ids: string[]) {

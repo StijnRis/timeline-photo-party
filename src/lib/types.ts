@@ -208,7 +208,7 @@ export type HostMsg =
   | { t: 'version'; build: number }
   | { t: 'kicked' }
   | { t: 'snap'; snap: Snapshot }
-  | { t: 'meta-ack'; ids: string[] }
+  | { t: 'meta-ack'; ids: string[]; refused?: string[]; limit?: number }
   | { t: 'want'; id: string }
   /** the photos picked for the game: answer with a full 'meta' (hash, sharpness, size, preview and, if asked, faces) for these; everything else is never analysed */
   | { t: 'scan'; ids: string[]; faces: boolean }

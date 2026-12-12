@@ -77,7 +77,12 @@ const HOST_CHECKS: { [K in HostMsg['t']]: Check } = {
   version: (x) => isNum(x.build),
   kicked: () => true,
   snap: (x) => isObj(x.snap) && isStr(x.snap.phase, 20) && isStr(x.snap.code, 20) && Array.isArray(x.snap.players) && isObj(x.snap.settings),
-  'meta-ack': (x) => Array.isArray(x.ids) && x.ids.length <= 1000 && x.ids.every((i) => isStr(i, 64)),
+  'meta-ack': (x) =>
+    Array.isArray(x.ids) &&
+    x.ids.length <= 1000 &&
+    x.ids.every((i) => isStr(i, 64)) &&
+    (x.refused === undefined || (Array.isArray(x.refused) && x.refused.length <= 1000 && x.refused.every((i) => isStr(i, 64)))) &&
+    (x.limit === undefined || isNum(x.limit)),
   want: (x) => isStr(x.id, 64),
   pong: () => true,
 }
