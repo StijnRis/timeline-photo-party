@@ -90,32 +90,10 @@
 <svelte:window onkeydown={key} />
 
 <div class="stage">
-  <header class="row">
-    <b class="code">{game.code}</b>
-    <span class="tag">Turn {snap.turn?.n ?? '–'}</span>
-    <span class="tag">🃏 {snap.deckRemaining} photos left</span>
-    <span class="tag">{mode === 'versus' ? '📍 map versus' : mode === 'map' ? '📍 map' : '🗓️ timeline'}</span>
-    <span class="tag">first to {snap.settings.cardsToWin} cards</span>
-    <span class="grow"></span>
-    {#each $ui.reactions as r (r.key)}<span class="react" style="left:{10 + ((r.key.charCodeAt(0) * 7) % 70)}%" title={r.name}>{r.emoji}</span>{/each}
-    {#if snap.phase !== 'finished'}
-      <button class={snap.paused ? 'pink small' : 'ghost small'} onclick={() => game.togglePause()} title="Pause (P)">{snap.paused ? '▶ Resume' : '⏸ Pause'}</button>
-    {/if}
-    <button class="ghost small" onclick={() => (sidebar = sidebar ? null : 'settings')} title="Settings and log">⚙ Settings{problems ? ` ⚠${problems}` : ''}</button>
-    <button class="ghost small" onclick={() => (showQr = !showQr)}>📱 Join</button>
-    <button class="ghost small" onclick={fullscreen}>⛶</button>
-    {#if snap.phase !== 'finished'}
-      {#if confirmEnd}
-        <button class="pink small" onclick={() => eng.endNow()}>Really end</button>
-        <button class="ghost small" onclick={() => (confirmEnd = false)}>Cancel</button>
-      {:else}
-        <button class="ghost small" onclick={() => (confirmEnd = true)}>End game</button>
-      {/if}
-    {/if}
-  </header>
+  {#each $ui.reactions as r (r.key)}<span class="react" style="left:{10 + ((r.key.charCodeAt(0) * 7) % 70)}%" title={r.name}>{r.emoji}</span>{/each}
 
   {#if showQr}
-    <div class="panel row" style="position:fixed;right:1rem;top:4rem;z-index:5">
+    <div class="panel row" style="position:fixed;right:1rem;top:3.5rem;z-index:5">
       <Qr text={joinUrl} size={180} />
       <div class="code" style="font-size:2rem">{game.code}</div>
     </div>
@@ -137,33 +115,35 @@
   {:else}
     <main>
       <section class="main col">
-        {#if snap.phase === 'lightning' || snap.phase === 'lightning-reveal'}
-          <div class="center">
-            <h2>⚡ Lightning round: guess the year!</h2>
-            <div class="muted">Tied: {snap.lightning?.contenders.map(name).join(', ')}</div>
-          </div>
-        {:else if snap.phase === 'turn'}
-          <div class="row" style="justify-content:center;gap:1.5rem">
-            {#if active}{#if $ui.avatars[active.id]}<img class="avatar lg" src={$ui.avatars[active.id]} alt="" />{/if}{/if}
-            <h2 style="margin:0;font-size:2rem">
-              {#if versus}📍 Where was this photo taken?{:else if cardMap}{active ? `${active.name}, where was this taken?` : 'Waiting…'}{:else}{active ? `${active.name}, where does this go?` : 'Waiting…'}{/if}
-            </h2>
-            {#if snap.turn}<Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />{/if}
-          </div>
-        {:else if snap.phase === 'challenge'}
-          <div class="row" style="justify-content:center;gap:1.5rem">
-            <h2 style="margin:0;font-size:2rem">{versus ? '📍 Last pins…' : `⚡ Think ${active?.name} is wrong? Challenge now!`}</h2>
-            {#if snap.turn}<Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />{/if}
-          </div>
-        {/if}
-
-        {#if versus && (snap.phase === 'turn' || snap.phase === 'challenge') && snap.turn}
-          <div class="center muted">
-            📍 Pinned {snap.turn.guessed.length}/{seated.length}: {snap.turn.guessed.map(name).join(', ') || 'nobody yet'}
-          </div>
-        {/if}
-
         <div class="photo">
+        <div class="ask">
+          {#if snap.phase === 'lightning' || snap.phase === 'lightning-reveal'}
+            <div class="center">
+              <h2>⚡ Lightning round: guess the year!</h2>
+              <div class="muted">Tied: {snap.lightning?.contenders.map(name).join(', ')}</div>
+            </div>
+          {:else if snap.phase === 'turn'}
+            <div class="row" style="justify-content:center;gap:1.5rem">
+              {#if active}{#if $ui.avatars[active.id]}<img class="avatar lg" src={$ui.avatars[active.id]} alt="" />{/if}{/if}
+              <h2 style="margin:0;font-size:2rem">
+                {#if versus}📍 Where was this photo taken?{:else if cardMap}{active ? `${active.name}, where was this taken?` : 'Waiting…'}{:else}{active ? `${active.name}, where does this go?` : 'Waiting…'}{/if}
+              </h2>
+              {#if snap.turn}<Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />{/if}
+            </div>
+          {:else if snap.phase === 'challenge'}
+            <div class="row" style="justify-content:center;gap:1.5rem">
+              <h2 style="margin:0;font-size:2rem">{versus ? '📍 Last pins…' : `⚡ Think ${active?.name} is wrong? Challenge now!`}</h2>
+              {#if snap.turn}<Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />{/if}
+            </div>
+          {/if}
+
+          {#if versus && (snap.phase === 'turn' || snap.phase === 'challenge') && snap.turn}
+            <div class="center muted">
+              📍 Pinned {snap.turn.guessed.length}/{seated.length}: {snap.turn.guessed.map(name).join(', ') || 'nobody yet'}
+            </div>
+          {/if}
+
+        </div>
           {#if $ui.currentUrl}
             <img src={$ui.currentUrl} alt="The photo to place" />
           {:else if snap.loadError}
@@ -230,6 +210,18 @@
               <div class="verdict">🏆 {r.winners.map(name).join(' & ')}</div>
             </div>
           {/if}
+        <div class="actions row">
+          {#if snap.phase === 'turn' || snap.phase === 'challenge'}
+            <button class="ghost" onclick={() => eng.advance()}>{snap.phase === 'turn' && hasTimeline ? 'Lock in now' : 'Reveal now'}</button>
+            <button class="ghost" onclick={() => eng.skipTurn()}>Skip turn</button>
+          {:else if snap.phase === 'reveal'}
+            <button class="pink big" onclick={() => eng.advance()}>Next ▶</button>
+          {:else if snap.phase === 'lightning'}
+            <button class="ghost" onclick={() => eng.advance()}>Reveal now</button>
+          {:else if snap.phase === 'lightning-reveal'}
+            <button class="pink big" onclick={() => eng.advance()}>Continue ▶</button>
+          {/if}
+        </div>
         </div>
 
         {#if snap.phase === 'lightning'}
@@ -247,8 +239,8 @@
         {/if}
 
         {#if hasTimeline && active && snap.turn && snap.phase !== 'lightning' && snap.phase !== 'lightning-reveal'}
-          <div class="panel">
-            <div class="muted" style="margin-bottom:.3rem">{active.name}’s timeline</div>
+          <div class="panel tlpanel">
+            <div class="muted tllabel">{active.name}’s timeline</div>
             <Timeline
               big
               cards={active.cards}
@@ -263,21 +255,21 @@
 
         {#if snap.notice && ($ui.currentUrl || snap.loading)}<div class="tag" style="align-self:center">{snap.notice}</div>{/if}
 
-        <div class="row" style="justify-content:center">
-          {#if snap.phase === 'turn' || snap.phase === 'challenge'}
-            <button class="ghost" onclick={() => eng.advance()}>{snap.phase === 'turn' && hasTimeline ? 'Lock in now' : 'Reveal now'}</button>
-            <button class="ghost" onclick={() => eng.skipTurn()}>Skip turn</button>
-          {:else if snap.phase === 'reveal'}
-            <button class="pink big" onclick={() => eng.advance()}>Next ▶</button>
-          {:else if snap.phase === 'lightning'}
-            <button class="ghost" onclick={() => eng.advance()}>Reveal now</button>
-          {:else if snap.phase === 'lightning-reveal'}
-            <button class="pink big" onclick={() => eng.advance()}>Continue ▶</button>
-          {/if}
-        </div>
       </section>
 
       <aside class="col">
+        <div class="toolbar row">
+          <button class={snap.paused ? 'pink small' : 'ghost small'} onclick={() => game.togglePause()} title="Pause (P)">{snap.paused ? '▶' : '⏸'}</button>
+          <button class="ghost small" onclick={() => (sidebar = sidebar ? null : 'settings')} title="Settings and log">⚙ Settings{problems ? ` ⚠${problems}` : ''}</button>
+          <button class="ghost small" onclick={() => (showQr = !showQr)} title="Join">📱</button>
+          <button class="ghost small" onclick={fullscreen} title="Fullscreen">⛶</button>
+          {#if confirmEnd}
+              <button class="pink small" onclick={() => eng.endNow()}>Really end</button>
+              <button class="ghost small" onclick={() => (confirmEnd = false)}>Cancel</button>
+            {:else}
+              <button class="ghost small" onclick={() => (confirmEnd = true)} title="End game">⏹</button>
+          {/if}
+        </div>
         {#each seated as p (p.id)}
           <div class="panel player" class:act={p.id === snap.turn?.activeId}>
             <div class="row" style="flex-wrap:nowrap">
@@ -314,6 +306,13 @@
         <button class="ghost small" onclick={() => (sidebar = null)} aria-label="Close">✕</button>
       </div>
       {#if sidebar === 'settings'}
+        <div class="row">
+          <b class="code">{game.code}</b>
+          <span class="tag">Turn {snap.turn?.n ?? '–'}</span>
+          <span class="tag">🃏 {snap.deckRemaining} photos left</span>
+          <span class="tag">{mode === 'versus' ? '📍 map versus' : mode === 'map' ? '📍 map' : '🗓️ timeline'}</span>
+          <span class="tag">first to {snap.settings.cardsToWin} cards</span>
+        </div>
         <div class="muted" style="font-size:.8rem">Changes apply right away. Some settings only affect the next turn or photo.</div>
         <SettingsForm {game} />
       {:else}
@@ -329,10 +328,16 @@
 </div>
 
 <style>
-  .stage { height: 100dvh; overflow: hidden; padding: .8rem; display: flex; flex-direction: column; gap: .6rem; }
-  header { position: relative; }
+  .stage { height: 100dvh; overflow: hidden; padding: .6rem; display: flex; flex-direction: column; gap: .6rem; }
+  .toolbar { flex-wrap: nowrap; gap: .3rem; justify-content: flex-end; }
+  .ask { position: absolute; inset: 0 0 auto 0; z-index: 2; padding: .8rem 1rem 2.5rem; background: linear-gradient(#000c, transparent); display: flex; flex-direction: column; gap: .3rem; align-items: center; pointer-events: none; }
+  .ask :global(h2) { text-shadow: 0 2px 8px #000; }
+  .actions { position: absolute; right: .8rem; bottom: .8rem; z-index: 3; justify-content: flex-end; }
+  .tlpanel { display: flex; align-items: center; gap: .6rem; }
+  .tlpanel > :global(.tl) { flex: 1; min-width: 0; }
+  .tllabel { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; flex: none; font-size: .85rem; }
   main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1rem; flex: 1; min-height: 0; }
-  main > aside { overflow: hidden; min-height: 0; }
+  main > aside { overflow-y: auto; min-height: 0; scrollbar-width: none; }
   .main { min-height: 0; gap: .5rem; }
   .main { min-width: 0; }
   @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }

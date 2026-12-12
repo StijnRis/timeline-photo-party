@@ -265,7 +265,7 @@ async function main() {
   await host.page.screenshot({ path: path.join(OUT, '2-turn.png') })
 
   // ---- pause ----------------------------------------------------------------------------------------------------
-  await host.page.click('button:has-text("Pause")')
+  await host.page.click('button[title^="Pause"]')
   await host.page.waitForSelector('text=Paused')
   const activeName = (await host.page.locator('h2').first().innerText()).split(',')[0]
   const activePhone = phones.find((p) => p.name === activeName)
