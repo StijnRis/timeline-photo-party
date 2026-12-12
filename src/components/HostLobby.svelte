@@ -95,7 +95,7 @@
         <span class="grow"><b>{p.name}</b></span>
         <span class="tag" class:ok={p.connected} class:bad={!p.connected}>{p.connected ? 'online' : 'offline'}</span>
         <span class="tag" class:ok={p.ready}>{p.ready ? '✓ ready' : 'setting up profile…'}</span>
-        <span class="tag">📷 {p.photosReady} photos</span>
+        <span class="tag">📷️ {p.photosReady} photos</span>
         <button class="ghost small" onclick={() => game.kick(p.id)} aria-label="Remove {p.name}">✕</button>
       </div>
     {:else}
