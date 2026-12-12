@@ -1,0 +1,178 @@
+<script lang="ts">
+  import type { ClientGame } from '../lib/client'
+  import { fmtDate } from '../lib/format'
+  import Timeline from './Timeline.svelte'
+  import Timer from './Timer.svelte'
+
+  let { game }: { game: ClientGame } = $props()
+  const ui = game.ui
+  const snap = $derived($ui.snap)
+  const meId = $derived($ui.me?.id ?? '')
+  const me = $derived(snap?.players.find((p) => p.id === meId))
+  const isAudience = $derived($ui.me?.role === 'audience')
+  const active = $derived(snap?.turn ? snap.players.find((p) => p.id === snap.turn!.activeId) : undefined)
+  const iAmActive = $derived(!!snap?.turn && snap.turn.activeId === meId)
+  const nm = (id: string) => snap?.players.find((p) => p.id === id)?.name ?? '?'
+  const EMOJI = ['😂', '😱', '🔥', '👏', '😍', '🤔']
+
+  let mySlot = $state<number | null>(null)
+  let myVote = $state<number | null>(null)
+  let myChallenge = $state<number | null>(null)
+  let lastKey = ''
+  let year = $state(new Date().getFullYear() - 3)
+  let guessed = $state(false)
+  let cool = $state(false)
+
+  // reset local picks when a new turn / phase starts
+  $effect(() => {
+    const key = `${snap?.turn?.n ?? 0}:${snap?.phase === 'lightning' ? 'L' : ''}`
+    if (key !== lastKey) {
+      lastKey = key
+      mySlot = null
+      myVote = null
+      myChallenge = null
+      guessed = false
+    }
+  })
+
+  const iChallenged = $derived(!!snap?.turn?.challenges.some((c) => c.id === meId))
+  const canChallenge = $derived(snap?.phase === 'challenge' && !iAmActive && !isAudience && (me?.tokens ?? 0) > 0 && !iChallenged)
+  const inLightning = $derived(!!snap?.lightning?.contenders.includes(meId))
+
+  function pickPlace(slot: number) {
+    mySlot = slot
+    game.send({ t: 'place', slot })
+  }
+  function pickVote(slot: number) {
+    myVote = slot
+    game.send({ t: 'vote', slot })
+  }
+  function react(e: string) {
+    if (cool) return
+    game.send({ t: 'react', emoji: e })
+    cool = true
+    setTimeout(() => (cool = false), 700)
+  }
+  const buzz = (ms = 30) => navigator.vibrate?.(ms)
+</script>
+
+{#if !snap}
+  <div class="center muted" style="margin:auto">Connecting…</div>
+{:else}
+  <div class="col" style="flex:1">
+    <div class="row" style="justify-content:space-between">
+      <b>{me?.name ?? ''}</b>
+      {#if !isAudience && me}<span class="tag">⚡ {me.tokens} tokens · 🃏 {me.cards.length}/{snap.settings.cardsToWin}</span>{:else}<span class="tag">👀 spectator</span>{/if}
+    </div>
+
+    {#if snap.notice}<div class="tag">{snap.notice}</div>{/if}
+
+    {#if snap.phase === 'lobby'}
+      <div class="panel center col" style="margin:auto 0">
+        <div style="font-size:2.6rem">🎉</div>
+        <h2>You’re in!</h2>
+        <p class="muted">{isAudience ? 'Waiting for the game to start. You can vote and react.' : 'Waiting for the host to start the game.'}</p>
+      </div>
+    {:else if snap.phase === 'finished'}
+      <div class="panel center col">
+        <div style="font-size:3rem">🏆</div>
+        <h2>{snap.winnerIds.map(nm).join(' & ')} {snap.winnerIds.length > 1 ? 'win' : 'wins'}!</h2>
+        {#if snap.winnerIds.includes(meId)}<p>That’s you! 🎉</p>{/if}
+      </div>
+    {:else if snap.phase === 'lightning'}
+      <div class="panel center col">
+        <h2>⚡ Lightning round</h2>
+        {#if snap.lightning}<Timer ms={snap.lightning.timerMs} at={$ui.at} total={10000} />{/if}
+        {#if inLightning}
+          <p class="muted">In which year was the photo on the screen taken?</p>
+          <div class="row" style="justify-content:center">
+            <button class="ghost" onclick={() => (year -= 1)} disabled={guessed}>−</button>
+            <input type="number" bind:value={year} style="width:7rem;text-align:center;font-size:1.6rem" disabled={guessed} />
+            <button class="ghost" onclick={() => (year += 1)} disabled={guessed}>+</button>
+          </div>
+          <button class="pink big" disabled={guessed} onclick={() => { game.send({ t: 'guess', year }); guessed = true; buzz() }}>
+            {guessed ? 'Locked in ✓' : 'Lock in'}
+          </button>
+        {:else}
+          <p class="muted">Tied: {snap.lightning?.contenders.map(nm).join(', ')}. Watch the screen!</p>
+        {/if}
+      </div>
+    {:else if snap.phase === 'lightning-reveal'}
+      <div class="panel center col">
+        <h2>⚡ {snap.lightning?.reveal ? fmtDate(snap.lightning.reveal.date) : ''}</h2>
+        <p>Winner: {snap.lightning?.reveal?.winners.map(nm).join(' & ')}</p>
+      </div>
+    {:else if snap.turn}
+      {#if snap.phase === 'turn'}
+        {#if iAmActive}
+          <div class="panel col">
+            <div class="row" style="justify-content:space-between">
+              <h2 style="margin:0">Your turn! 👀 Look at the screen</h2>
+              <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
+            </div>
+            <p class="muted" style="margin:0">Tap the spot on your timeline where the photo belongs.</p>
+            <Timeline cards={me?.cards ?? []} interactive vertical selected={mySlot} onpick={(s) => { pickPlace(s); buzz() }} />
+            <button class="pink big" disabled={mySlot == null} onclick={() => { game.send({ t: 'lock' }); buzz(60) }}>Lock in 🔒</button>
+          </div>
+        {:else}
+          <div class="panel col">
+            <div class="row" style="justify-content:space-between">
+              <h3 style="margin:0">{active?.name} is placing a photo…</h3>
+              <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
+            </div>
+            <p class="muted" style="margin:0">Where do <i>you</i> think it goes? Your vote shows on the big screen.</p>
+            <Timeline cards={active?.cards ?? []} interactive vertical selected={myVote} onpick={(s) => { pickVote(s); buzz() }} />
+          </div>
+        {/if}
+      {:else if snap.phase === 'challenge'}
+        <div class="panel col">
+          <div class="row" style="justify-content:space-between">
+            <h3 style="margin:0">{iAmActive ? 'Locked in! Waiting for challengers…' : `${active?.name} chose a spot`}</h3>
+            <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />
+          </div>
+          {#if iAmActive}
+            <p class="muted">Others can challenge you.</p>
+          {:else if canChallenge}
+            <p class="muted" style="margin:0">Think it’s wrong? Pick where it really goes. If you’re right (and they’re wrong) you steal the card. A challenge costs 1 token.</p>
+            <Timeline
+              cards={active?.cards ?? []}
+              interactive
+              vertical
+              selected={myChallenge}
+              marks={snap.turn.slot != null ? [{ slot: snap.turn.slot, label: `${active?.name}’s spot`, color: 'var(--pink)' }] : []}
+              onpick={(s) => { if (s !== snap.turn!.slot) myChallenge = s }}
+            />
+            <button class="pink big" disabled={myChallenge == null} onclick={() => { game.send({ t: 'challenge', slot: myChallenge! }); buzz(60) }}>⚡ Challenge!</button>
+          {:else if iChallenged}
+            <p style="color:var(--yellow)">⚡ Challenge locked in. Fingers crossed!</p>
+          {:else}
+            <p class="muted">{isAudience ? 'Only players can challenge.' : 'No tokens left to challenge.'}</p>
+          {/if}
+        </div>
+      {:else if snap.phase === 'reveal' && snap.reveal}
+        {@const r = snap.reveal}
+        <div class="panel center col">
+          <div style="font-size:2.6rem">{r.correct ? '✅' : r.stolen ? '🏴‍☠️' : '❌'}</div>
+          <h2>{fmtDate(r.date)}</h2>
+          <p>
+            {#if r.correct}{nm(snap.turn.activeId)} got it right!
+            {:else if r.stolen}{nm(r.awardedTo ?? '')} stole the card!
+            {:else}Nobody got it. The photo is gone.{/if}
+          </p>
+          {#if r.awardedTo === meId}<p style="color:var(--green)">The card is on your timeline now.</p>{/if}
+        </div>
+      {/if}
+    {/if}
+
+    {#if !isAudience && me && snap.phase !== 'lobby' && !(snap.phase === 'turn' && iAmActive)}
+      <div class="panel">
+        <div class="muted" style="font-size:.85rem">Your timeline</div>
+        <Timeline cards={me.cards} compact />
+      </div>
+    {/if}
+
+    <div class="row" style="justify-content:center;margin-top:auto">
+      {#each EMOJI as e}<button class="ghost" style="font-size:1.4rem;padding:.4em .6em" onclick={() => react(e)} aria-label="React {e}">{e}</button>{/each}
+    </div>
+  </div>
+{/if}

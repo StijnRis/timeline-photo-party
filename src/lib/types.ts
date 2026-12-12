@@ -10,6 +10,7 @@ export interface Settings {
   /** Avoid showing photos taken within this many days of a card already on the timeline. */
   minGapDays: number
   photosPerPlayer: number
+  faceThreshold: number
   libraryDeckSize: number
   allowFileDates: boolean
   allowAudience: boolean
@@ -26,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   photoMode: 'mixed',
   minGapDays: 2,
   photosPerPlayer: 10,
+  faceThreshold: 0.55,
   libraryDeckSize: 200,
   allowFileDates: false,
   allowAudience: true,
@@ -120,7 +122,7 @@ export type ClientMsg =
   | { t: 'ping' }
 
 export type HostMsg =
-  | { t: 'welcome'; playerId: string; token: string; role: Role }
+  | { t: 'welcome'; playerId: string; token: string; role: Role; have: string[]; started: boolean }
   | { t: 'pending' }
   | { t: 'denied'; reason: string }
   | { t: 'kicked' }

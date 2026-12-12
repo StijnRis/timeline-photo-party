@@ -1,0 +1,28 @@
+<script lang="ts">
+  import Home from './components/Home.svelte'
+  import Host from './components/Host.svelte'
+  import Play from './components/Play.svelte'
+  import { normalizeCode } from './lib/format'
+
+  function parse(h: string) {
+    const [path] = h.replace(/^#\/?/, '').split('?')
+    const parts = path.split('/').filter(Boolean)
+    if (parts[0] === 'host') return { page: 'host' as const, code: '' }
+    if (parts[0] === 'join' && parts[1]) return { page: 'play' as const, code: normalizeCode(parts[1]) }
+    return { page: 'home' as const, code: '' }
+  }
+  let route = $state(parse(location.hash))
+  $effect(() => {
+    const on = () => (route = parse(location.hash))
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  })
+</script>
+
+{#if route.page === 'host'}
+  <Host />
+{:else if route.page === 'play'}
+  {#key route.code}<Play code={route.code} />{/key}
+{:else}
+  <Home />
+{/if}

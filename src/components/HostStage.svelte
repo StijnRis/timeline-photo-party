@@ -1,0 +1,215 @@
+<script lang="ts">
+  import type { HostGame } from '../lib/host'
+  import { fmtDate, fmtTime } from '../lib/format'
+  import Timeline from './Timeline.svelte'
+  import Timer from './Timer.svelte'
+  import Qr from './Qr.svelte'
+
+  let { game }: { game: HostGame } = $props()
+  const ui = game.ui
+  const snap = $derived($ui.snap)
+  const eng = game.engine
+  const byId = $derived(new Map(snap.players.map((p) => [p.id, p])))
+  const name = (id: string | null | undefined) => (id ? (byId.get(id)?.name ?? '?') : '')
+  const seated = $derived(snap.players.filter((p) => p.role === 'player' && !p.pending))
+  const active = $derived(snap.turn ? byId.get(snap.turn.activeId) : undefined)
+  const joinUrl = `${location.origin}${location.pathname}#/join/${game.code}`
+  let showQr = $state(false)
+  let confirmEnd = $state(false)
+
+  const marks = $derived(
+    snap.phase === 'turn' || snap.phase === 'challenge'
+      ? [
+          ...(snap.turn?.slot != null && snap.turn.locked ? [{ slot: snap.turn.slot, label: name(snap.turn.activeId), color: 'var(--pink)' }] : []),
+          ...(snap.turn?.challenges.map((c) => ({ slot: c.slot, label: `⚡ ${name(c.id)}`, color: 'var(--yellow)' })) ?? []),
+        ]
+      : snap.phase === 'reveal' && snap.reveal
+        ? [
+            ...(snap.reveal.slot != null ? [{ slot: snap.reveal.slot, label: name(snap.turn?.activeId), color: snap.reveal.correct ? 'var(--green)' : 'var(--red)' }] : []),
+            ...snap.reveal.challengerResults.map((c) => ({ slot: c.slot, label: `⚡ ${name(c.id)}`, color: c.correct ? 'var(--green)' : 'var(--red)' })),
+          ]
+        : [],
+  )
+  // while the active player is still choosing, show the pin (only once locked or on reveal)
+  const pin = $derived(snap.phase === 'turn' ? (snap.turn?.slot ?? null) : null)
+  const ranking = $derived(seated.slice().sort((a, b) => b.cards.length - a.cards.length || b.tokens - a.tokens))
+
+  function key(e: KeyboardEvent) {
+    if ((e.key === ' ' || e.key === 'Enter') && snap.phase !== 'finished' && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault()
+      eng.advance()
+    }
+  }
+  function fullscreen() {
+    document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()
+  }
+</script>
+
+<svelte:window onkeydown={key} />
+
+<div class="stage">
+  <header class="row">
+    <b class="code">{game.code}</b>
+    <span class="tag">Turn {snap.turn?.n ?? '–'}</span>
+    <span class="tag">🃏 {snap.deckRemaining} photos left</span>
+    <span class="tag">first to {snap.settings.cardsToWin} cards</span>
+    <span class="grow"></span>
+    {#each $ui.reactions as r (r.key)}<span class="react" style="left:{10 + ((r.key.charCodeAt(0) * 7) % 70)}%" title={r.name}>{r.emoji}</span>{/each}
+    <button class="ghost small" onclick={() => (showQr = !showQr)}>📱 Join</button>
+    <button class="ghost small" onclick={fullscreen}>⛶</button>
+    {#if snap.phase !== 'finished'}
+      {#if confirmEnd}
+        <button class="pink small" onclick={() => eng.endNow()}>Really end</button>
+        <button class="ghost small" onclick={() => (confirmEnd = false)}>Cancel</button>
+      {:else}
+        <button class="ghost small" onclick={() => (confirmEnd = true)}>End game</button>
+      {/if}
+    {/if}
+  </header>
+
+  {#if showQr}
+    <div class="panel row" style="position:fixed;right:1rem;top:4rem;z-index:5">
+      <Qr text={joinUrl} size={180} />
+      <div class="code" style="font-size:2rem">{game.code}</div>
+    </div>
+  {/if}
+
+  {#if snap.phase === 'finished'}
+    <div class="panel center col" style="margin:auto;max-width:720px;width:100%">
+      <div style="font-size:4rem">🏆</div>
+      <h1>{snap.winnerIds.map(name).join(' & ') || 'Nobody'} {snap.winnerIds.length > 1 ? 'win' : 'wins'}!</h1>
+      {#each ranking as p, i}
+        <div class="row" style="justify-content:space-between;font-size:1.3rem">
+          <span>{i + 1}. {p.name}</span><b>{p.cards.length} cards</b>
+        </div>
+      {/each}
+      <div class="row" style="justify-content:center">
+        <button class="pink" onclick={() => location.reload()}>New game</button>
+      </div>
+    </div>
+  {:else}
+    <main>
+      <section class="main col">
+        {#if snap.phase === 'lightning' || snap.phase === 'lightning-reveal'}
+          <div class="center">
+            <h2>⚡ Lightning round: guess the year!</h2>
+            <div class="muted">Tied: {snap.lightning?.contenders.map(name).join(', ')}</div>
+          </div>
+        {:else if snap.phase === 'turn'}
+          <div class="row" style="justify-content:center;gap:1.5rem">
+            {#if active}{#if $ui.avatars[active.id]}<img class="avatar lg" src={$ui.avatars[active.id]} alt="" />{/if}{/if}
+            <h2 style="margin:0;font-size:2rem">{active ? `${active.name}, where does this go?` : 'Waiting…'}</h2>
+            {#if snap.turn}<Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />{/if}
+          </div>
+        {:else if snap.phase === 'challenge'}
+          <div class="row" style="justify-content:center;gap:1.5rem">
+            <h2 style="margin:0;font-size:2rem">⚡ Think {active?.name} is wrong? Challenge now!</h2>
+            {#if snap.turn}<Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />{/if}
+          </div>
+        {/if}
+
+        <div class="photo">
+          {#if $ui.currentUrl}
+            <img src={$ui.currentUrl} alt="The photo to place" />
+          {:else}
+            <div class="muted" style="padding:4rem">Loading photo…</div>
+          {/if}
+          {#if snap.phase === 'reveal' && snap.reveal}
+            {@const r = snap.reveal}
+            <div class="reveal" class:ok={r.correct} class:steal={r.stolen}>
+              <div class="date">{fmtDate(r.date)}</div>
+              {#if r.hasTime}<div class="muted">Taken at {fmtTime(r.date)}</div>{/if}
+              <div class="verdict">
+                {#if r.correct}✅ Correct! {name(snap.turn?.activeId)} keeps it
+                {:else if r.stolen}🏴‍☠️ {name(r.awardedTo)} steals it!
+                {:else}❌ Nope, the card is gone{/if}
+              </div>
+              {#if r.faces.length}<div class="muted">In this photo: {r.faces.map(name).join(', ')}</div>{/if}
+              {#if r.ownerId}<div class="muted">Shared by {name(r.ownerId)}</div>{/if}
+            </div>
+          {/if}
+          {#if snap.phase === 'lightning-reveal' && snap.lightning?.reveal}
+            {@const r = snap.lightning.reveal}
+            <div class="reveal ok">
+              <div class="date">{fmtDate(r.date)}</div>
+              {#each r.guesses as g}<div>{name(g.id)}: {g.diff === Infinity ? 'no guess' : g.year}</div>{/each}
+              <div class="verdict">🏆 {r.winners.map(name).join(' & ')}</div>
+            </div>
+          {/if}
+        </div>
+
+        {#if snap.phase === 'lightning'}
+          <div class="center muted">
+            Guessed: {snap.lightning?.guessed.map(name).join(', ') || 'nobody yet'}
+            {#if snap.lightning}<Timer ms={snap.lightning.timerMs} at={$ui.at} total={10000} />{/if}
+          </div>
+        {/if}
+
+        {#if active && snap.turn && snap.phase !== 'lightning' && snap.phase !== 'lightning-reveal'}
+          <div class="panel">
+            <div class="muted" style="margin-bottom:.3rem">{active.name}’s timeline</div>
+            <Timeline
+              cards={active.cards}
+              urls={$ui.urls}
+              selected={pin}
+              {marks}
+              votes={snap.phase === 'turn' ? snap.turn.votes : []}
+              highlight={snap.reveal?.awardedTo === active.id ? snap.reveal.photoId : null}
+            />
+          </div>
+        {/if}
+
+        {#if snap.notice}<div class="tag">{snap.notice}</div>{/if}
+
+        <div class="row" style="justify-content:center">
+          {#if snap.phase === 'turn' || snap.phase === 'challenge'}
+            <button class="ghost" onclick={() => eng.advance()}>{snap.phase === 'turn' ? 'Lock in now' : 'Reveal now'}</button>
+            <button class="ghost" onclick={() => eng.skipTurn()}>Skip turn</button>
+          {:else if snap.phase === 'reveal'}
+            <button class="ghost" onclick={() => snap.turn && eng.awardBonus(snap.turn.activeId)} title="Gives the active player +1 challenge token">⭐ Bonus: named the event or place (+1 token)</button>
+            <button class="pink big" onclick={() => eng.advance()}>Next ▶</button>
+          {:else if snap.phase === 'lightning'}
+            <button class="ghost" onclick={() => eng.advance()}>Reveal now</button>
+          {:else if snap.phase === 'lightning-reveal'}
+            <button class="pink big" onclick={() => eng.advance()}>Continue ▶</button>
+          {/if}
+        </div>
+      </section>
+
+      <aside class="col">
+        {#each seated as p (p.id)}
+          <div class="panel player" class:act={p.id === snap.turn?.activeId}>
+            <div class="row" style="flex-wrap:nowrap">
+              {#if $ui.avatars[p.id]}<img class="avatar" src={$ui.avatars[p.id]} alt="" />{:else}<div class="avatar">{p.name[0]}</div>{/if}
+              <b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{p.name}</b>
+              {#if !p.connected}<span class="tag bad">offline</span>{/if}
+              <span class="tag">⚡{p.tokens}</span>
+              <b style="font-size:1.4rem">{p.cards.length}</b>
+            </div>
+            <Timeline cards={p.cards} compact highlight={snap.reveal?.awardedTo === p.id ? snap.reveal.photoId : null} />
+          </div>
+        {/each}
+        {#if snap.players.some((p) => p.role === 'audience' && !p.pending)}
+          <div class="muted center">👀 {snap.players.filter((p) => p.role === 'audience' && !p.pending).length} watching</div>
+        {/if}
+      </aside>
+    </main>
+  {/if}
+</div>
+
+<style>
+  .stage { min-height: 100dvh; padding: 1rem; display: flex; flex-direction: column; gap: 1rem; }
+  header { position: relative; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 1rem; flex: 1; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .photo { position: relative; display: grid; place-items: center; background: #0008; border-radius: 20px; overflow: hidden; min-height: 280px; }
+  .photo img { max-width: 100%; max-height: 52vh; object-fit: contain; display: block; }
+  .reveal { position: absolute; inset: auto 0 0 0; padding: 1rem; text-align: center; background: linear-gradient(transparent, #000d 40%); animation: pop .3s; }
+  .date { font-size: clamp(2rem, 5vw, 3.4rem); font-weight: 900; }
+  .verdict { font-size: 1.6rem; font-weight: 800; color: var(--red); }
+  .reveal.ok .verdict { color: var(--green); }
+  .reveal.steal .verdict { color: var(--yellow); }
+  .player.act { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink); }
+  .player { padding: .7rem; }
+  .react { position: fixed; bottom: 10vh; font-size: 3rem; animation: floatup 4s ease-out forwards; pointer-events: none; z-index: 9; }
+</style>

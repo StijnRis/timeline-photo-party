@@ -1,0 +1,185 @@
+import { Peer, type DataConnection } from 'peerjs'
+import type { ClientMsg, HostMsg } from './types'
+
+const PREFIX = 'tpp-'
+export const hostPeerId = (code: string) => PREFIX + code.toLowerCase()
+
+export interface Conn {
+  id: string
+  send(msg: HostMsg): void
+  close(): void
+  lastSeen: number
+}
+
+/** Host side: one Peer whose id is derived from the room code. */
+export class HostNet {
+  peer!: Peer
+  conns = new Map<string, Conn>()
+  onMessage: (conn: Conn, msg: ClientMsg) => void = () => {}
+  onClose: (conn: Conn) => void = () => {}
+  onStatus: (s: 'connecting' | 'ready' | 'error', detail?: string) => void = () => {}
+  maxConnections = 80
+  private checker: ReturnType<typeof setInterval> | null = null
+
+  open(code: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.onStatus('connecting')
+      const peer = new Peer(hostPeerId(code), { debug: 0 })
+      this.peer = peer
+      peer.on('open', () => {
+        this.onStatus('ready')
+        resolve()
+      })
+      peer.on('error', (e) => {
+        this.onStatus('error', e.type)
+        reject(e)
+      })
+      peer.on('disconnected', () => {
+        // lost the signalling server: existing data channels keep working, new joins need it
+        this.onStatus('connecting')
+        setTimeout(() => !peer.destroyed && peer.reconnect(), 1500)
+      })
+      peer.on('connection', (dc) => this.accept(dc))
+      this.checker = setInterval(() => this.sweep(), 5000)
+    })
+  }
+
+  private accept(dc: DataConnection) {
+    if (this.conns.size >= this.maxConnections) {
+      dc.on('open', () => dc.close())
+      return
+    }
+    const conn: Conn = {
+      id: dc.connectionId,
+      lastSeen: Date.now(),
+      send: (m) => dc.open && dc.send(m),
+      close: () => dc.close(),
+    }
+    dc.on('open', () => {
+      this.conns.set(conn.id, conn)
+    })
+    dc.on('data', (d) => {
+      conn.lastSeen = Date.now()
+      const msg = d as ClientMsg
+      if (msg && typeof msg === 'object' && 't' in msg) this.onMessage(conn, msg)
+    })
+    const gone = () => {
+      if (this.conns.delete(conn.id)) this.onClose(conn)
+    }
+    dc.on('close', gone)
+    dc.on('error', gone)
+    // a connection that never says hello is dropped
+    setTimeout(() => {
+      if (!(conn as Conn & { hello?: boolean }).hello && dc.open) dc.close()
+    }, 15000)
+  }
+
+  markHello(conn: Conn) {
+    ;(conn as Conn & { hello?: boolean }).hello = true
+  }
+
+  private sweep() {
+    const now = Date.now()
+    for (const c of this.conns.values()) if (now - c.lastSeen > 30000) c.close()
+  }
+
+  broadcast(msg: HostMsg) {
+    for (const c of this.conns.values()) c.send(msg)
+  }
+
+  destroy() {
+    if (this.checker) clearInterval(this.checker)
+    this.peer?.destroy()
+  }
+}
+
+export type ClientStatus = 'connecting' | 'open' | 'closed'
+
+/** Client side: keeps trying to (re)connect to the host until destroyed. */
+export class ClientNet {
+  private peer: Peer | null = null
+  private dc: DataConnection | null = null
+  private dead = false
+  private attempt = 0
+  private ping: ReturnType<typeof setInterval> | null = null
+  onMessage: (m: HostMsg) => void = () => {}
+  onStatus: (s: ClientStatus, detail?: string) => void = () => {}
+  /** called on every (re)connection so the caller can send hello */
+  onOpen: () => void = () => {}
+
+  constructor(private code: string) {}
+
+  start() {
+    this.connect()
+    this.ping = setInterval(() => this.send({ t: 'ping' }), 8000)
+    document.addEventListener('visibilitychange', this.wake)
+    window.addEventListener('online', this.wake)
+  }
+
+  private wake = () => {
+    if (document.visibilityState === 'visible' && !this.dead && !(this.dc && this.dc.open)) {
+      this.attempt = 0
+      this.connect()
+    }
+  }
+
+  private connect() {
+    if (this.dead) return
+    this.onStatus('connecting')
+    const run = (peer: Peer) => {
+      const dc = peer.connect(hostPeerId(this.code), { reliable: true })
+      this.dc = dc
+      dc.on('open', () => {
+        this.attempt = 0
+        this.onStatus('open')
+        this.onOpen()
+      })
+      dc.on('data', (d) => this.onMessage(d as HostMsg))
+      const lost = () => {
+        if (this.dc === dc) {
+          this.dc = null
+          this.retry()
+        }
+      }
+      dc.on('close', lost)
+      dc.on('error', lost)
+    }
+    if (!this.peer || this.peer.destroyed) {
+      const peer = new Peer({ debug: 0 })
+      this.peer = peer
+      peer.on('open', () => run(peer))
+      peer.on('error', (e) => {
+        this.onStatus('closed', e.type)
+        // peer-unavailable = host not (yet) there
+        this.peer?.destroy()
+        this.peer = null
+        this.retry()
+      })
+      peer.on('disconnected', () => !peer.destroyed && peer.reconnect())
+    } else if (this.peer.open) run(this.peer)
+    else this.peer.once('open', () => run(this.peer!))
+  }
+
+  private retry() {
+    if (this.dead) return
+    this.onStatus('closed')
+    const wait = Math.min(1000 * 2 ** Math.min(this.attempt++, 3), 6000)
+    setTimeout(() => !this.dead && !(this.dc && this.dc.open) && this.connect(), wait)
+  }
+
+  send(msg: ClientMsg) {
+    if (this.dc?.open) this.dc.send(msg)
+  }
+
+  get open() {
+    return !!this.dc?.open
+  }
+
+  destroy() {
+    this.dead = true
+    if (this.ping) clearInterval(this.ping)
+    document.removeEventListener('visibilitychange', this.wake)
+    window.removeEventListener('online', this.wake)
+    this.peer?.destroy()
+  }
+}

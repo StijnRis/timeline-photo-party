@@ -6,6 +6,8 @@ export interface Photo {
   date: number
   hasTime: boolean
   ownerId: string | null
+  /** id the uploading phone knows this photo by */
+  clientId?: string
   /** face embeddings found in the photo (stay on the presenter) */
   faces: Float32Array[]
   /** player ids recognised in the photo */
