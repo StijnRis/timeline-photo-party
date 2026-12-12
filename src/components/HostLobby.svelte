@@ -2,6 +2,7 @@
   import { joinLink } from '../lib/net'
   import type { HostGame } from '../lib/host'
   import { fmtMonth } from '../lib/format'
+  import { fmtSpan } from '../lib/stats'
   import Qr from './Qr.svelte'
   import SettingsForm from './SettingsForm.svelte'
 
@@ -15,7 +16,7 @@
   const pending = $derived($ui.snap.players.filter((p) => p.pending))
   const ix = $derived($ui.index)
   const st = $derived($ui.stats)
-  const maxYear = $derived(Math.max(1, ...st.byYear.map((y) => y.count)))
+  const maxYear = $derived(Math.max(1, ...st.byPeriod.map((y) => y.count)))
   const nameOf = (id: string) => (id === 'library' ? '📁 Folder' : ($ui.snap.players.find((p) => p.id === id)?.name ?? '?'))
   const sources = $derived(Object.entries(st.bySource).sort((a, b) => b[1].count - a[1].count))
   const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 8)
@@ -123,18 +124,30 @@
       <div class="tile"><b>{st.total}</b><span>photos shared</span></div>
       <div class="tile"><b>{st.dated}</b><span>with a date</span></div>
       <div class="tile"><b>{st.withFaces}</b><span>with faces</span></div>
-      <div class="tile"><b>{st.minDate != null && st.maxDate != null ? `${new Date(st.minDate).getFullYear()}–${new Date(st.maxDate).getFullYear()}` : '–'}</b><span>time span</span></div>
+      <div class="tile"><b>{st.withLocation}</b><span>with a location</span></div>
+      <div class="tile"><b>{st.minDate != null && st.maxDate != null ? fmtSpan(st.minDate, st.maxDate) : '–'}</b><span>time span</span></div>
     </div>
 
-    {#if st.byYear.length}
+    {#if st.byPeriod.length}
       <div>
-        <div class="muted" style="font-size:.85rem;margin-bottom:.3rem">Photos per year</div>
-        <div class="chart" role="img" aria-label="Photos per year">
-          {#each st.byYear as y}
-            <div class="colbar" title="{y.year}: {y.count}">
+        <div class="muted" style="font-size:.85rem;margin-bottom:.3rem">Photos per {st.periodUnit}</div>
+        <div class="chart" role="img" aria-label="Photos per {st.periodUnit}">
+          {#each st.byPeriod as y}
+            <div class="colbar" title="{y.label}: {y.count}">
               <i style="height:{Math.max(y.count ? 4 : 0, (y.count / maxYear) * 100)}%"></i>
-              <small>{st.byYear.length > 14 ? String(y.year).slice(2) : y.year}</small>
+              <small>{st.byPeriod.length > 14 && st.periodUnit === 'year' ? y.short.slice(2) : y.short}</small>
             </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    {#if players.length}
+      <div>
+        <div class="muted" style="font-size:.85rem;margin-bottom:.3rem">Photos of each contestant</div>
+        <div class="tiles">
+          {#each players as p}
+            <div class="tile"><b>{st.appearances[p.id] ?? 0}</b><span>{p.name}</span></div>
           {/each}
         </div>
       </div>
@@ -186,7 +199,8 @@
 <style>
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .6rem; }
   .tile { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: .7rem; display: flex; flex-direction: column; align-items: center; }
-  .tile b { font-size: 1.6rem; }
+  .tile b { font-size: 1.6rem; text-align: center; }
+  .tile b:has(+ span) { overflow-wrap: anywhere; }
   .tile span { color: var(--muted); font-size: .8rem; }
   .chart { display: flex; align-items: flex-end; gap: 3px; height: 110px; padding-bottom: 16px; }
   .colbar { flex: 1; min-width: 6px; height: 100%; position: relative; display: flex; align-items: flex-end; }
