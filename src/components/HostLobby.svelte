@@ -296,6 +296,16 @@
         {/each}
       </div>
     {/if}
+    {#if players.length}
+      <div class="col workers">
+        <div class="muted">Face matching: times each contestant was found so far{$ui.facesReady ? '' : ' (face model still loading)'}</div>
+        <div class="found">
+          {#each players as p (p.id)}
+            <span class="tag" class:ok={(st.appearances[p.id] ?? 0) > 0}>{p.name}: {st.appearances[p.id] ?? 0}×</span>
+          {/each}
+        </div>
+      </div>
+    {/if}
     <button class="pink big" onclick={() => game.startGame()}>▶ Start now with the photos that are ready</button>
   </div>
 {/if}
@@ -317,6 +327,11 @@
     gap: 0.6rem;
     font-size: 0.85rem;
     text-align: left;
+  }
+  .found {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
   }
   .slide {
     width: min(90vw, 520px);

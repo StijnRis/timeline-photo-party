@@ -871,6 +871,7 @@ export class HostGame {
         }
         prep.done++
         workers.library.done++
+        this.statsSoon()
         this.patch({ prep: { ...prep } })
       }
     }
