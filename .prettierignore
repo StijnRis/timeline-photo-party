@@ -5,3 +5,4 @@ package-lock.json
 docs
 e2e/out
 *.md
+coverage
