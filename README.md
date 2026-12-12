@@ -69,7 +69,7 @@ Photos from WhatsApp/Instagram usually lack a date: pick from the camera roll, e
 - Phones send the presenter a photo's date, size, sharpness, face embeddings (numbers, not pictures) and a tiny preview up front. The full photo is sent only when it is played, resized and re-encoded, which removes the original EXIF data and GPS from the file.
 - **Map modes need the location.** The photo's location is then sent to the presenter as plain coordinates, because the guesses must be checked, and it is shown on the big screen after each round. In timeline mode the location is never sent. If the host switches to a map mode later, phones send the locations of photos they already shared at that moment. The phone explains this in the *What leaves your phone?* box.
 - The signalling server (PeerJS cloud by default) only helps devices find each other and sees no photos. Map tiles come from OpenStreetMap.
-- Room codes are 10 random digits and every room gets a random 4-digit password (shown on the host screen, can be changed). The host also sees every join request and can approve, decline or kick. Players can't join once the game has started (they can still spectate).
+- Room codes are 10 random digits and letters and every room gets a random 4-digit password (shown on the host screen, can be changed). The host also sees every join request and can approve, decline or kick. Players can't join once the game has started (they can still spectate).
 
 ## Free to run
 

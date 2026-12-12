@@ -33,8 +33,15 @@ export function randomDigits(len: number): string {
   return Array.from(a, (n) => n % 10).join('')
 }
 
-export const randomRoomCode = () => randomDigits(10)
+const CODE_CHARS = '0123456789abcdefghijklmnopqrstuvwxyz'
+
+/** 10 random digits and lowercase letters. */
+export function randomRoomCode(len = 10): string {
+  const a = new Uint32Array(len)
+  crypto.getRandomValues(a)
+  return Array.from(a, (n) => CODE_CHARS[n % CODE_CHARS.length]).join('')
+}
 
 export function normalizeCode(s: string): string {
-  return s.replace(/\D/g, '')
+  return s.toLowerCase().replace(/[^a-z0-9]/g, '')
 }
