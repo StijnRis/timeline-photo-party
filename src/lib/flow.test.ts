@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { get } from 'svelte/store'
 
 vi.mock('./faces', () => ({
   loadHuman: async () => null,
@@ -185,6 +186,17 @@ describe('a whole round over the wire', () => {
     const [a] = await twoPlayers()
     expect(a.received.find((m) => m.t === 'meta-ack')).toBeTruthy()
     expect(host.engine.players.map((p) => p.photosReady)).toEqual([12, 12])
+    host.destroy()
+  })
+
+  it('shows who is still uploading, with the numbers from both sides', async () => {
+    const [a] = await twoPlayers()
+    a.send({ t: 'progress', p: { done: 6, total: 12, sent: 12, elapsedMs: 3000, readMs: 4, running: true } })
+    await flush()
+    const u = Object.values(get(host.ui).uploads)
+    expect(u).toHaveLength(1)
+    expect(u[0]).toMatchObject({ done: 6, total: 12, sent: 12, received: 12, running: true })
+    expect(u[0].hostMs).toBeGreaterThanOrEqual(0)
     host.destroy()
   })
 

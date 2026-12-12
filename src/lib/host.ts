@@ -10,7 +10,7 @@ import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
 import { computeStats, type PhotoStats } from './stats'
 import { clearSession, deleteMetas, loadMetas, loadThumb, saveMetas, saveSession, saveThumb, type SavedMeta, type SavedSession } from './persist'
 import { BUILD, versionLabel } from './version'
-import { DEFAULT_SETTINGS, type ClientMsg, type LatLon, type MetaItem, type Settings, type Snapshot } from './types'
+import { DEFAULT_SETTINGS, type ClientMsg, type LatLon, type MetaItem, type Settings, type Snapshot, type UploadProgress } from './types'
 
 export interface Reaction {
   key: string
@@ -34,6 +34,16 @@ export interface PrepState {
   startedAt: number
 }
 
+/** What a phone reported about its quick scan, plus what the host measured on its side. */
+export interface HostUpload extends UploadProgress {
+  /** photos the host received from this phone */
+  received: number
+  /** average time the host needs to process one batch of photos, in ms */
+  hostMs: number
+  /** when the last report came in (Date.now) */
+  at: number
+}
+
 export interface HostUi {
   net: 'connecting' | 'ready' | 'error'
   netDetail: string
@@ -45,6 +55,8 @@ export interface HostUi {
   reactions: Reaction[]
   index: IndexState
   prep: PrepState | null
+  /** quick-scan progress per phone (player id) */
+  uploads: Record<string, HostUpload>
   /** a random folder photo shown while preparing (never one of the photos picked for the game) */
   slide: string | null
   libraryCount: number
@@ -113,6 +125,8 @@ export class HostGame {
   >()
   private badPasswords: number[] = []
   private stale = new Set<string>()
+  private uploads = new Map<string, HostUpload>()
+  private batchMs = new Map<string, { ms: number; n: number }>()
   private liveness: ReturnType<typeof setInterval> | null = null
   private statsTimer: ReturnType<typeof setTimeout> | null = null
   private library: LibItem[] = []
@@ -151,6 +165,7 @@ export class HostGame {
       reactions: [],
       index: { running: false, done: 0, total: 0, skipped: 0, startedAt: 0, finished: false },
       prep: null,
+      uploads: {},
       slide: null,
       libraryCount: 0,
       playerPhotos: 0,
@@ -302,7 +317,7 @@ export class HostGame {
     const snap = this.engine.snapshot()
     const avatars: Record<string, string> = {}
     for (const p of this.engine.players) if (p.avatar) avatars[p.id] = p.avatar
-    this.patch({ snap, at: performance.now(), avatars, playerPhotos: this.metas.length })
+    this.patch({ snap, at: performance.now(), avatars, playerPhotos: this.metas.length, uploads: this.uploadsUi() })
     // only to peers that joined (passed hello and any password); never include the password
     this.net.broadcast({ t: 'snap', snap: publicSnapshot(snap) }, (c) => this.playerByConn.has(c.id))
     this.syncUrls()
@@ -408,6 +423,8 @@ export class HostGame {
     conn?.send({ t: 'kicked' })
     setTimeout(() => conn?.close(), 200)
     this.engine.removePlayer(id)
+    this.uploads.delete(id)
+    this.batchMs.delete(id)
     const dropped = this.metas.filter((m) => m.ownerId === id).map((m) => m.id)
     this.metas = this.metas.filter((m) => m.ownerId !== id)
     void deleteMetas(dropped)
@@ -475,8 +492,15 @@ export class HostGame {
         this.log('info', `${player.name} is ready`)
         this.sync()
         break
-      case 'meta':
+      case 'meta': {
+        const t0 = performance.now()
         this.onMeta(player.id, msg.items)
+        const b = this.batchMs.get(player.id) ?? { ms: 0, n: 0 }
+        this.batchMs.set(player.id, { ms: b.ms + performance.now() - t0, n: b.n + 1 })
+        break
+      }
+      case 'progress':
+        this.onProgress(player.id, msg.p)
         break
       case 'photo-data':
         this.onPhotoData(player.id, msg.id, msg.data)
@@ -582,6 +606,21 @@ export class HostGame {
   private deny(conn: Conn, reason: string) {
     conn.send({ t: 'denied', reason })
     setTimeout(() => conn.close(), 300)
+  }
+
+  private onProgress(pid: string, p: UploadProgress) {
+    this.uploads.set(pid, { ...p, received: 0, hostMs: 0, at: Date.now() })
+    this.scheduleSync()
+  }
+
+  /** the phones' reports with what the host itself counted and measured, always fresh */
+  private uploadsUi(): Record<string, HostUpload> {
+    const out: Record<string, HostUpload> = {}
+    for (const [id, u] of this.uploads) {
+      const b = this.batchMs.get(id)
+      out[id] = { ...u, received: this.engine.player(id)?.photosReady ?? 0, hostMs: b ? b.ms / b.n : 0 }
+    }
+    return out
   }
 
   private onMeta(ownerId: string, items: MetaItem[]) {

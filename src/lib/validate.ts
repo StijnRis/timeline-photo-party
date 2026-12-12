@@ -47,6 +47,8 @@ const CLIENT_CHECKS: { [K in ClientMsg['t']]: Check } = {
   profile: (x) => x.avatar === null || isStr(x.avatar, 30000),
   faces: (x) => isEmbeddings(x.embeddings, 6),
   meta: (x) => Array.isArray(x.items) && x.items.length <= 200 && x.items.every(isMeta),
+  progress: (x) =>
+    isObj(x.p) && isNum(x.p.done) && isNum(x.p.total) && isNum(x.p.sent) && isNum(x.p.elapsedMs) && isNum(x.p.readMs) && typeof x.p.running === 'boolean',
   'photo-data': (x) => isStr(x.id, 64) && isBuf(x.data, MAX_PHOTO_BYTES),
   'photo-missing': (x) => isStr(x.id, 64),
   place: (x) => isNum(x.slot),

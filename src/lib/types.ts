@@ -67,6 +67,19 @@ export interface CardPub {
   gps?: LatLon | null
 }
 
+/** Quick-scan progress reported by a phone. */
+export interface UploadProgress {
+  done: number
+  total: number
+  /** photos handed to the connection so far */
+  sent: number
+  /** time since the scan started */
+  elapsedMs: number
+  /** average time to read one file header (the phone's share of the work) */
+  readMs: number
+  running: boolean
+}
+
 export interface PlayerPub {
   id: string
   name: string
@@ -181,6 +194,8 @@ export type ClientMsg =
   | { t: 'vote'; slot: number }
   | { t: 'react'; emoji: string }
   | { t: 'guess'; year: number }
+  /** how far the quick scan of the phone's photos is, for the host's "still uploading" list and diagnostics */
+  | { t: 'progress'; p: UploadProgress }
   | { t: 'ping' }
   | { t: 'auth'; nonce: ArrayBuffer }
 

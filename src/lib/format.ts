@@ -45,3 +45,13 @@ export function randomRoomCode(len = 10): string {
 export function normalizeCode(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]/g, '')
 }
+
+/** Seconds as "45 s" or "3 min". */
+export function fmtSecs(sec: number): string {
+  return sec >= 90 ? `${Math.round(sec / 60)} min` : `${Math.max(0, Math.round(sec))} s`
+}
+
+/** Seconds left of a job, from how far it got in how long (null while there is too little to go on). */
+export function secsLeft(done: number, total: number, elapsedMs: number): number | null {
+  return done >= 3 && elapsedMs > 0 ? ((total - done) * elapsedMs) / done / 1000 : null
+}
