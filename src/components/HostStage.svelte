@@ -141,7 +141,8 @@
         </div>
       {/each}
       <div class="row" style="justify-content:center">
-        <button class="pink" onclick={() => location.reload()}>New game</button>
+        <button class="pink" onclick={() => game.playAgain()}>Play again with new photos</button>
+        <button class="ghost" onclick={() => location.reload()}>New game</button>
       </div>
     </div>
   {:else}
