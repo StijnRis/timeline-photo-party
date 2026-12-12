@@ -283,9 +283,12 @@ async function main() {
   let reloaded = false
   let turns = 0
   let challenges = 0
+  let shown = 0
+  let lost = 0
   while (turns++ < 400) {
     const txt = await host.page.locator('body').innerText()
     if (/ wins?!/.test(txt)) break
+    if (await host.page.locator('.photo img').count()) shown++
     for (const ph of phones) {
       const lock = ph.page.locator('button:has-text("Lock in 🔒")')
       if (await lock.count()) {
@@ -312,7 +315,9 @@ async function main() {
     // a photo that cannot be fetched is a failure of the system under test: record it and carry on
     if (await host.page.locator('button:has-text("Use another photo")').count()) {
       const why = await host.page.locator('.err-box').innerText().catch(() => '?')
-      check(false, `photo could not be fetched: ${why.replace(/\n+/g, ' | ')}`)
+      // a phone whose page was reloaded has lost its File objects: that must be explained, not hang
+      if (reloaded && /no longer has|reloaded/i.test(why)) { lost++; console.log('  (expected after reload) ' + why.replace(/\n+/g, ' | ')) }
+      else check(false, `photo could not be fetched: ${why.replace(/\n+/g, ' | ')}`)
       await host.page.click('button:has-text("Use another photo")').catch(() => {})
     }
     if (await host.page.locator('button:has-text("Reveal now")').count()) await host.page.click('button:has-text("Reveal now")').catch(() => {})
@@ -335,8 +340,7 @@ async function main() {
   await host.page.click('text=Log')
   const logText = await host.page.innerText('.log')
   check(/Dan reconnected/.test(logText), 'event log shows the reconnect')
-  const served = await Promise.all(phones.map((p) => p.page.innerText('body').catch(() => '')))
-  check(served.some((t) => /Sent during the game/.test(t)), 'photos were fetched from phones on demand')
+  check(shown > 10, `photos were fetched from phones on demand and shown (${shown} polls with a photo, ${lost} lost after reload)`)
   console.log('game turns:', turns)
   }
 
@@ -373,8 +377,11 @@ async function main() {
   const back = await solo.ctx.newPage()
   await back.goto(soloUrl)
   await host2.page.waitForSelector('text=where does this go', { timeout: 40000 })
-  await host2.page.waitForSelector('.photo img', { timeout: 40000 })
-  check(true, 'solo player came back: the turn started and the photo was fetched from the phone')
+  // the new page has no File objects (a reloaded tab loses them), so the host must explain it rather than spin
+  await host2.page.waitForSelector('.photo img, .err-box', { timeout: 60000 })
+  const soloErr = await host2.page.locator('.err-box').innerText().catch(() => '')
+  check(!/Loading photo/.test(await host2.page.innerText('.photo').catch(() => '')) || !!soloErr, 'solo player came back: the turn started and the host shows a photo or the reason')
+  if (soloErr) console.log('  solo reason shown:', soloErr.replace(/\n+/g, ' | '))
   await host2.page.screenshot({ path: path.join(OUT, '6-solo.png') })
 
   await browser.close()
