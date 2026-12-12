@@ -16,6 +16,9 @@
     if (files.length) lib.addFiles(files, game)
   }
 
+  let showAllUndated = $state(false)
+  const undatedShown = $derived(showAllUndated ? $st.undated : $st.undated.slice(0, 5))
+
   const eta = $derived.by(() => {
     if (!$st.analysing || $st.done < 3) return ''
     const per = (Date.now() - $st.startedAt) / $st.done
@@ -89,7 +92,7 @@
     <div class="panel col">
       <b>No date found in {$st.undated.length} photo{$st.undated.length === 1 ? '' : 's'}</b>
       <span class="muted" style="font-size:.85rem">Enter roughly when they were taken (month and year) or leave them out.</span>
-      {#each $st.undated as it (it.id)}
+      {#each undatedShown as it (it.id)}
         <div class="row" style="flex-wrap:nowrap">
           <img src={it.url} alt="" class="mini" />
           <input
@@ -101,6 +104,11 @@
           <button class="ghost small" onclick={() => lib.skipUndated(it.id)} aria-label="Leave out">✕</button>
         </div>
       {/each}
+      {#if $st.undated.length > 5}
+        <button class="ghost small" onclick={() => (showAllUndated = !showAllUndated)}>
+          {showAllUndated ? 'Show fewer' : `Show all ${$st.undated.length}`}
+        </button>
+      {/if}
     </div>
   {/if}
 
