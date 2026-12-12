@@ -75,13 +75,6 @@ export async function detectFaces(source: HTMLCanvasElement, minSize = 36): Prom
   return found.sort((a, b) => b.area - a.area).map((x) => x.emb)
 }
 
-/** Confidence (0..1) of the most certain face in the image, 0 when none or when the models are not loaded. */
-export async function topFaceScore(source: HTMLCanvasElement): Promise<number> {
-  if (!human) return 0
-  const res = await human.detect(source)
-  return Math.max(0, ...(res.face ?? []).map((f: { score?: number }) => f.score ?? 0))
-}
-
 /** Similarity 0..1, higher = same person. Uses the model's own metric when loaded. */
 export function similarity(a: Float32Array, b: Float32Array): number {
   if (human) return human.match.similarity(Array.from(a), Array.from(b))

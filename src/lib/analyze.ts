@@ -1,6 +1,6 @@
 import exifr from 'exifr'
 import { get, set, createStore } from 'idb-keyval'
-import { detectFaces, facesAvailable, topFaceScore } from './faces'
+import { detectFaces, facesAvailable } from './faces'
 
 export interface Analysis {
   name: string
@@ -164,44 +164,11 @@ export async function analyzeFile(file: File, o: AnalyzeOptions): Promise<Analys
   }
 }
 
-function turned(src: HTMLCanvasElement, quarters: number): HTMLCanvasElement {
-  if (quarters === 0) return src
-  const odd = quarters % 2 === 1
-  const c = makeCanvas(odd ? src.height : src.width, odd ? src.width : src.height)
-  const ctx = c.getContext('2d')!
-  ctx.translate(c.width / 2, c.height / 2)
-  ctx.rotate((quarters * Math.PI) / 2)
-  ctx.drawImage(src, -src.width / 2, -src.height / 2)
-  return c
-}
-
-/**
- * Some photos are saved sideways or upside down with no EXIF hint. When no face is found as-is but one is found
- * after a quarter turn, the face model says which way is up. Photos without faces are left alone.
- * Returns the clockwise quarter turns to apply (needs the face models to be loaded already).
- */
-async function uprightTurn(bitmap: ImageBitmap): Promise<number> {
-  if (!facesAvailable()) return 0
-  const s = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height))
-  const small = drawScaled(bitmap, Math.round(bitmap.width * s), Math.round(bitmap.height * s))
-  if ((await topFaceScore(small)) >= 0.5) return 0
-  let best = 0
-  let bestScore = 0.7
-  for (let q = 1; q <= 3; q++) {
-    const sc = await topFaceScore(turned(small, q))
-    if (sc > bestScore) {
-      best = q
-      bestScore = sc
-    }
-  }
-  return best
-}
-
 /** Resize + recompress. Re-encoding through a canvas also strips EXIF/GPS metadata. */
 export async function resizeToJpeg(file: Blob, maxSide = 1080, quality = 0.7): Promise<Blob> {
   const bitmap = await decode(file as File, maxSide)
   try {
-    const c = turned(drawScaled(bitmap, bitmap.width, bitmap.height), await uprightTurn(bitmap))
+    const c = drawScaled(bitmap, bitmap.width, bitmap.height)
     return await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', quality))
   } finally {
     bitmap.close()
