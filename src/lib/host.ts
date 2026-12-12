@@ -95,8 +95,6 @@ const dateOf = (it: LibItem, allowFileDates: boolean): number | null => it.exifD
 
 const MAX_PLAYERS = 12
 const MAX_AUDIENCE = 60
-/** safety net only (memory on the presenter), not a game limit */
-const MAX_PHOTOS_PER_PLAYER = 10000
 const FETCH_TIMEOUT_MS = 25000
 /** folder photos that get analysed in full, as a multiple of the deck size (filters drop some of them) */
 const SUBSET_FACTOR = 3
@@ -650,7 +648,6 @@ export class HostGame {
         }
         continue
       }
-      if (have.size >= MAX_PHOTOS_PER_PLAYER) continue
       have.add(it.id)
       const meta: MetaPhoto = {
         id: `${ownerId}-${it.id}`,
