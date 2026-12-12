@@ -86,7 +86,7 @@
 
 <div class="wrap col">
   <div class="row" style="justify-content:space-between">
-    <h1 style="margin:0">📸 Timeline Photo Party</h1>
+    <div class="row" style="gap:.5rem"><span style="font-size:clamp(2rem, 6vw, 3.6rem);line-height:1">📸</span><h1 style="margin:0">Timeline Photo Party</h1></div>
     <div class="row">
       <span class="tag" class:ok={$ui.net === 'ready'} class:bad={$ui.net === 'error'}>
         {$ui.net === 'ready'
