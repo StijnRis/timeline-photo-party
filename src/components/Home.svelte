@@ -3,8 +3,10 @@
   let code = $state('')
   function join(e: Event) {
     e.preventDefault()
-    const c = normalizeCode(code)
-    if (c.length >= 4) location.hash = `#/join/${c}`
+    // a pasted join link carries the host fingerprint after the code
+    const m = /#\/join\/([A-Za-z0-9]+)(?:\/([\w-]+))?/.exec(code)
+    const c = normalizeCode(m ? m[1] : code)
+    if (c.length >= 4) location.hash = `#/join/${c}${m?.[2] ? `/${m[2]}` : ''}`
   }
 </script>
 
@@ -19,9 +21,9 @@
   </div>
 
   <form class="panel col" onsubmit={join}>
-    <label for="code">Join a game with a room code</label>
-    <input id="code" bind:value={code} placeholder="ABC123" maxlength="8" autocomplete="off" autocapitalize="characters" class="code center" style="font-size:1.6rem" />
-    <button class="pink big" disabled={normalizeCode(code).length < 4}>Join</button>
+    <label for="code">Join a game with a room code or pasted link</label>
+    <input id="code" bind:value={code} placeholder="ABC123" autocomplete="off" autocapitalize="characters" class="code center" style="font-size:1.6rem" />
+    <button class="pink big" disabled={code.trim().length < 4}>Join</button>
   </form>
 
   <a class="btn ghost center" href="#/host" style="text-decoration:none;color:var(--text);border:2px solid var(--line);background:transparent">

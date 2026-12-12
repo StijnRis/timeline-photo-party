@@ -31,10 +31,17 @@ export class ClientGame {
   private info: JoinInfo | null = null
   private tokenKey: string
 
-  constructor(public code: string) {
+  constructor(
+    public code: string,
+    fp?: string,
+  ) {
     this.tokenKey = `tpp-token-${code}`
     this.ui = writable<ClientUi>({ stage: 'connecting', online: false, reason: '', snap: null, me: null, acked: [], started: false, at: 0 })
-    this.net = new ClientNet(code)
+    this.net = new ClientNet(code, fp)
+    this.net.onFail = (reason) => {
+      localStorage.removeItem(this.tokenKey)
+      this.patch({ stage: 'denied', online: false, reason })
+    }
     this.net.onStatus = (s) => this.patch({ online: s === 'open' })
     this.net.onMessage = (m) => this.onMessage(m)
     this.net.onOpen = () => {

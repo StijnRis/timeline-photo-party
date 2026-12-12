@@ -120,8 +120,10 @@ export type ClientMsg =
   | { t: 'react'; emoji: string }
   | { t: 'guess'; year: number }
   | { t: 'ping' }
+  | { t: 'auth'; nonce: ArrayBuffer }
 
 export type HostMsg =
+  | { t: 'auth-proof'; pub: ArrayBuffer; sig: ArrayBuffer }
   | { t: 'welcome'; playerId: string; token: string; role: Role; have: string[]; started: boolean }
   | { t: 'pending' }
   | { t: 'denied'; reason: string }
