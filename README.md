@@ -1,9 +1,19 @@
 # 📸 Timeline Photo Party
 
+[![Deploy](https://github.com/StijnRis/timeline-photo-party/actions/workflows/deploy.yml/badge.svg)](https://github.com/StijnRis/timeline-photo-party/actions/workflows/deploy.yml)
+[![CI](https://github.com/StijnRis/timeline-photo-party/actions/workflows/ci.yml/badge.svg)](https://github.com/StijnRis/timeline-photo-party/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A party game in the spirit of Hitster, played with your friends' own photos. The big screen shows a photo, and
 you place it in the right spot on your personal timeline of dates. Build the longest timeline to win.
 
 Static site, no backend. Hosted on GitHub Pages, phones talk to the host screen directly over WebRTC (via [PeerJS](https://peerjs.com)).
+
+## Screenshots
+
+| Host screen (TV / laptop) | Phone (join screen) |
+| --- | --- |
+| <img src="docs/screenshot-host.png" alt="Host lobby with QR code and room code" width="640"> | <img src="docs/screenshot-home.png" alt="Phone home screen" width="240"> |
 
 ## Roles
 
@@ -49,16 +59,29 @@ npm run signal        # starts a PeerJS signalling server on :9000
 
 Then open the app with `?signal=<host>:9000`, e.g. `http://192.168.1.20:5173/?signal=192.168.1.20:9000#/host`. The QR code keeps this parameter. WebRTC on the same Wi-Fi works without internet. On some corporate / guest networks WebRTC may need a TURN server, which is not included.
 
+## Project layout
+
+```
+src/components/   Svelte UI (Home, Host*, Play, Controller, Timeline, ...)
+src/lib/          engine (game rules), selection, analysis, networking, validation, tests
+scripts/          copy-models.mjs (face models), signal.mjs (local PeerJS server)
+docs/             README screenshots
+```
+
 ## Develop
+
+Requires Node.js 22+.
+
 
 ```bash
 npm install
 npm run dev      # copies the face models to public/models and starts Vite
 npm test         # engine + selection unit tests
+npm run check    # type-check Svelte + TypeScript
 npm run build
 ```
 
-Deployed by `.github/workflows/deploy.yml` on every push to `main`.
+See [CONTRIBUTING.md](CONTRIBUTING.md). CI (`ci.yml`) runs type-check, tests and build on every PR. Deployed by `.github/workflows/deploy.yml` on every push to `main`.
 **One-time setup:** in the repository go to *Settings → Pages → Build and deployment → Source* and choose **GitHub Actions**.
 
 ## Known limits
@@ -66,3 +89,7 @@ Deployed by `.github/workflows/deploy.yml` on every push to `main`.
 - Presenter should be a Chromium/Firefox/Safari desktop browser. A page reload on the presenter ends the game (phones keep their seat and reconnect automatically, the presenter's state is not persisted).
 - HEIC files can't be decoded by desktop browsers; those are skipped (iPhones convert to JPEG when picking from the camera roll).
 - Fully offline pairing without any signalling server (scanning WebRTC offers by QR code) is not implemented.
+
+## License
+
+[MIT](LICENSE)

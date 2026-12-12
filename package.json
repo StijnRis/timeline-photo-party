@@ -1,6 +1,9 @@
 {
   "name": "timeline-photo-party",
   "private": true,
+  "description": "Hitster-style party game played with your friends' own photos",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
   "version": "0.1.0",
   "type": "module",
   "scripts": {
