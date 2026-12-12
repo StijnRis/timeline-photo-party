@@ -7,6 +7,8 @@ export type Stage = 'connecting' | 'joining' | 'pending' | 'joined' | 'denied' |
 export interface ClientUi {
   stage: Stage
   online: boolean
+  /** last network error type (e.g. peer-unavailable), shown while connecting */
+  error: string
   reason: string
   snap: Snapshot | null
   me: { id: string; role: Role } | null
@@ -72,13 +74,13 @@ export class ClientGame {
     net: ClientTransport = new ClientNet(code, fp),
   ) {
     this.tokenKey = `tpp-token-${code}`
-    this.ui = writable<ClientUi>({ stage: 'connecting', online: false, reason: '', snap: null, me: null, acked: [], started: false, at: 0 })
+    this.ui = writable<ClientUi>({ stage: 'connecting', online: false, error: '', reason: '', snap: null, me: null, acked: [], started: false, at: 0 })
     this.net = net
     this.net.onFail = (reason) => {
       this.forget()
       this.patch({ stage: 'denied', online: false, reason })
     }
-    this.net.onStatus = (s) => this.patch({ online: s === 'open' })
+    this.net.onStatus = (s, detail) => this.patch({ online: s === 'open', ...(s === 'open' ? { error: '' } : detail ? { error: detail } : {}) })
     this.net.onMessage = (m) => this.onMessage(m)
     this.net.onOpen = () => {
       // automatic re-join with saved token after a dropped connection or reload

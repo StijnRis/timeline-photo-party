@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { ClientGame } from '../lib/client'
+  import { describeNetError } from '../lib/net'
   import { PhoneLibrary } from '../lib/phone'
   import type { Role } from '../lib/types'
   import { avatarFrom, imageEmbeddings } from '../lib/analyze'
@@ -130,6 +131,12 @@
       <div style="font-size:3rem">📡</div>
       <h2>{$ui.online ? 'Joining…' : `Looking for room ${code}…`}</h2>
       <p class="muted">If this takes long, check the code and that the host screen is open.</p>
+      {#if $ui.error}
+        <div class="err" style="text-align:left;font-size:.9rem">
+          <b>{describeNetError($ui.error)}</b>
+          <div class="muted">Error type: <code>{$ui.error}</code></div>
+        </div>
+      {/if}
       {#if slow}
         <div class="panel col" style="text-align:left;font-size:.9rem">
           <b>Still no connection?</b>
@@ -170,7 +177,10 @@
         </div>
       </div>
       <button class="pink big" disabled={!name.trim()}>Join</button>
-      {#if !$ui.online}<div class="err center">Connection lost, reconnecting…</div>{/if}
+      {#if !$ui.online}<div class="err center">
+          Connection lost, reconnecting…{#if $ui.error}
+            ({describeNetError($ui.error)}){/if}
+        </div>{/if}
     </form>
   {:else if $ui.stage === 'joined' && $ui.me && $ui.me.role === 'player' && $ui.snap && !$ui.snap.players.find((p) => p.id === $ui.me?.id)?.ready}
     <form class="col" onsubmit={finishProfile}>
@@ -202,11 +212,17 @@
         </div>
       </div>
       <button class="pink big" disabled={selfieBusy}>{taken === 0 ? 'Ready, without selfies' : 'I’m ready'}</button>
-      {#if !$ui.online}<div class="err center">Connection lost, reconnecting…</div>{/if}
+      {#if !$ui.online}<div class="err center">
+          Connection lost, reconnecting…{#if $ui.error}
+            ({describeNetError($ui.error)}){/if}
+        </div>{/if}
     </form>
   {:else if $ui.stage === 'joined' && $ui.me}
     {@const snap = $ui.snap}
-    {#if !$ui.online}<div class="tag bad center" style="align-self:center">Reconnecting…</div>{/if}
+    {#if !$ui.online}<div class="tag bad center" style="align-self:center">
+        Reconnecting…{#if $ui.error}
+          {$ui.error}{/if}
+      </div>{/if}
     {#if snap && snap.phase === 'lobby' && !snap.preparing && $ui.me.role === 'player'}
       <div class="row center" style="justify-content:center;gap:.5rem">
         <button class="small" class:ghost={tab !== 'photos'} onclick={() => (tab = 'photos')}>My photos</button>
