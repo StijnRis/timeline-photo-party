@@ -7,8 +7,8 @@ export interface Analysis {
   date: number | null
   dateSource: 'exif' | 'file' | null
   hasTime: boolean
-  /** where the photo was taken, from EXIF GPS (undefined = not read yet for old cache entries) */
-  gps?: { lat: number; lon: number } | null
+  /** where the photo was taken, from EXIF GPS */
+  gps: { lat: number; lon: number } | null
   hash: string
   sharp: number
   w: number
@@ -80,17 +80,6 @@ export function sharpness(bitmap: ImageBitmap): number {
   return sum2 / n - mean * mean
 }
 
-export async function readGps(file: Blob): Promise<{ lat: number; lon: number } | null> {
-  try {
-    const g = await exifr.gps(file)
-    if (g && Number.isFinite(g.latitude) && Number.isFinite(g.longitude) && !(g.latitude === 0 && g.longitude === 0))
-      return { lat: g.latitude, lon: g.longitude }
-  } catch {
-    /* no gps */
-  }
-  return null
-}
-
 export interface FileMeta {
   /** EXIF capture time, null when the file has none */
   date: number | null
@@ -139,21 +128,20 @@ export async function facesOf(file: Blob): Promise<Float32Array[]> {
   }
 }
 
-export interface AnalyzeOptions {
-  faces: boolean
-  allowFileDate: boolean
+/** The photo's date: EXIF, else (when allowed) the file's modified time. The single place that decides this. */
+export function dateOrFile(exifDate: number | null, file: File, allowFileDate: boolean): number | null {
+  return exifDate ?? (allowFileDate && file.lastModified ? file.lastModified : null)
 }
 
+export interface AnalyzeOptions {
+  faces: boolean
+}
+
+/** Analyse one photo. The date is EXIF only: callers add the file date with `dateOrFile`. */
 export async function analyzeFile(file: File, o: AnalyzeOptions): Promise<Analysis> {
-  const { date: exifDate, gps } = await readMeta(file)
-  let date: number | null = exifDate
-  let dateSource: Analysis['dateSource'] = exifDate != null ? 'exif' : null
-  let hasTime = exifDate != null
-  if (date == null && o.allowFileDate && file.lastModified) {
-    date = file.lastModified
-    dateSource = 'file'
-    hasTime = false
-  }
+  const { date, gps } = await readMeta(file)
+  const dateSource: Analysis['dateSource'] = date != null ? 'exif' : null
+  const hasTime = date != null
   const bitmap = await decode(file, 960)
   try {
     const facesDone = o.faces && facesAvailable()
@@ -224,37 +212,27 @@ const store = typeof indexedDB !== 'undefined' ? createStore('tpp-index', 'analy
 
 const key = (f: File) => `${f.name}|${f.size}|${f.lastModified}`
 
-export async function cachedAnalysis(file: File, o: AnalyzeOptions): Promise<Analysis> {
+export async function cachedAnalysis(file: File, o: AnalyzeOptions & { allowFileDate: boolean }): Promise<Analysis> {
   const k = key(file)
+  let a: Analysis | undefined
   try {
     const hit = (await get(k, store)) as (Omit<Analysis, 'faces'> & { faces: ArrayBuffer[] }) | undefined
-    if (hit && hit.gps === undefined) {
-      hit.gps = await readGps(file)
-      await set(k, hit, store)
-    }
-    if (hit && (hit.facesDone || !o.faces || !facesAvailable())) {
-      const a: Analysis = { ...hit, faces: hit.faces.map((b) => new Float32Array(b)) }
-      // honour the "use file dates" switch even for cached entries
-      if (a.date == null && o.allowFileDate) {
-        a.date = file.lastModified
-        a.dateSource = 'file'
-        a.hasTime = false
-      }
-      return a
-    }
+    if (hit && (hit.facesDone || !o.faces || !facesAvailable())) a = { ...hit, faces: hit.faces.map((b) => new Float32Array(b)) }
   } catch {
     /* cache is best effort */
   }
-  const a = await analyzeFile(file, { ...o, allowFileDate: false })
-  try {
-    await set(k, { ...a, faces: a.faces.map((f) => f.buffer.slice(0)) }, store)
-  } catch {
-    /* ignore quota errors */
+  if (!a) {
+    a = await analyzeFile(file, o)
+    try {
+      await set(k, { ...a, faces: a.faces.map((f) => f.buffer.slice(0)) }, store)
+    } catch {
+      /* ignore quota errors */
+    }
   }
-  if (a.date == null && o.allowFileDate) {
+  // the cache holds EXIF dates only, so the "use file dates" switch is honoured for cached and fresh entries alike
+  if (a.date == null && dateOrFile(null, file, o.allowFileDate) != null) {
     a.date = file.lastModified
     a.dateSource = 'file'
-    a.hasTime = false
   }
   return a
 }

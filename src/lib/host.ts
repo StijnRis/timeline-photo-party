@@ -2,7 +2,7 @@ import { writable, get, type Writable } from 'svelte/store'
 import { Engine, type Photo } from './engine'
 import { HostNet, type Conn } from './net'
 import { createIdentity, identityFromPair, type Identity } from './identity'
-import { cachedAnalysis, IMAGE_RE, readMeta, resizeToJpeg, type Analysis } from './analyze'
+import { cachedAnalysis, dateOrFile, IMAGE_RE, readMeta, resizeToJpeg, type Analysis } from './analyze'
 import { loadHuman, similarity } from './faces'
 import { matchPeople, selectPhotos, spreadSample, type Candidate } from './selection'
 import { randomDigits, randomId, randomRoomCode } from './format'
@@ -93,7 +93,7 @@ interface LibItem {
 /** a phone photo whose details (hash, preview, faces) arrived; before that only date and place are known */
 const detailed = (m: SavedMeta) => m.thumb.size > 0
 
-const dateOf = (it: LibItem, allowFileDates: boolean): number | null => it.exifDate ?? (allowFileDates && it.file.lastModified ? it.file.lastModified : null)
+const dateOf = (it: LibItem, allowFileDates: boolean): number | null => dateOrFile(it.exifDate, it.file, allowFileDates)
 
 const MAX_PLAYERS = 12
 const MAX_AUDIENCE = 60
