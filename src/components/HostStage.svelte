@@ -14,7 +14,7 @@
   const name = (id: string | null | undefined) => (id ? (byId.get(id)?.name ?? '?') : '')
   const seated = $derived(snap.players.filter((p) => p.role === 'player' && !p.pending))
   const active = $derived(snap.turn ? byId.get(snap.turn.activeId) : undefined)
-  const joinUrl = joinLink(game.code)
+  const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
   let showQr = $state(false)
   let confirmEnd = $state(false)
 

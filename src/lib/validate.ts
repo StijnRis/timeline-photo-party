@@ -20,6 +20,8 @@ export function isValidClientMsg(m: unknown): m is ClientMsg {
     case 'ping':
     case 'lock':
       return true
+    case 'auth':
+      return isBuf(x.nonce, 16) && (x.nonce as ArrayBuffer).byteLength === 16
     case 'hello':
       return (
         (x.token === null || isStr(x.token, 64)) &&

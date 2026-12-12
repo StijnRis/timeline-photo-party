@@ -7,7 +7,7 @@
   let { game }: { game: HostGame } = $props()
   const ui = game.ui
   const s = $derived($ui.snap.settings)
-  const joinUrl = joinLink(game.code)
+  const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
   let showSettings = $state(false)
   let copied = $state(false)
   const players = $derived($ui.snap.players.filter((p) => p.role === 'player'))
@@ -44,7 +44,7 @@
   <div class="panel row" style="gap:1.5rem">
     <Qr text={joinUrl} size={200} />
     <div class="col grow">
-      <div class="muted">Scan the code or go to this page and enter the room code</div>
+      <div class="muted">Scan the code, or go to this page and enter the room code (scanning also verifies this screen)</div>
       <div class="code" style="font-size:3.2rem">{game.code}</div>
       <div class="row">
         <button class="ghost small" onclick={copy}>{copied ? '✓ Copied' : 'Copy join link'}</button>

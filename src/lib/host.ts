@@ -1,6 +1,7 @@
 import { writable, get, type Writable } from 'svelte/store'
 import { Engine, type Photo } from './engine'
 import { HostNet, type Conn } from './net'
+import { createIdentity } from './identity'
 import { cachedAnalysis, IMAGE_RE, resizeToJpeg, type Analysis } from './analyze'
 import { loadHuman, similarity } from './faces'
 import { matchPeople, selectPhotos, type Candidate } from './selection'
@@ -39,6 +40,8 @@ export interface HostUi {
   error: string | null
   starting: boolean
   facesReady: boolean | null
+  /** host key fingerprint, part of the join link; null until generated */
+  fp: string | null
 }
 
 interface LibItem {
@@ -82,6 +85,7 @@ export class HostGame {
       error: null,
       starting: false,
       facesReady: null,
+      fp: null,
     })
     this.engine.onChange = () => this.scheduleSync()
   }
@@ -97,6 +101,9 @@ export class HostGame {
         this.engine.setConnected(pid, false)
       }
     }
+    const identity = await createIdentity()
+    this.net.identity = identity
+    this.patch({ fp: identity.fp })
     await this.net.open(this.code)
     this.requestWakeLock()
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.requestWakeLock())
