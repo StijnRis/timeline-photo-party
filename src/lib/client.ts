@@ -18,6 +18,9 @@ export interface ClientUi {
   me: { id: string; role: Role } | null
   /** ids of photos the host has acknowledged */
   acked: string[]
+  /** ids the host refused because this phone shares more photos than it keeps, and that limit */
+  refused: string[]
+  limit: number
   started: boolean
   /** performance.now() at which the current snapshot arrived (for timers) */
   at: number
@@ -88,6 +91,8 @@ export class ClientGame {
       snap: null,
       me: null,
       acked: [],
+      refused: [],
+      limit: 0,
       started: false,
       at: 0,
     })
@@ -198,7 +203,12 @@ export class ClientGame {
         this.patch({ snap: m.snap, at: performance.now() })
         break
       case 'meta-ack':
-        this.ui.update((u) => ({ ...u, acked: [...new Set([...u.acked, ...m.ids])] }))
+        this.ui.update((u) => ({
+          ...u,
+          acked: [...new Set([...u.acked, ...m.ids])],
+          refused: [...new Set([...u.refused, ...(m.refused ?? [])])],
+          limit: m.limit ?? u.limit,
+        }))
         break
       case 'want':
         this.onWant(m.id)

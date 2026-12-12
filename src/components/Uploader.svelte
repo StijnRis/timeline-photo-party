@@ -91,6 +91,9 @@
   {#if $st.stored || $st.undated.length}
     <div class="panel col" style="gap:.4rem">
       <div class="row" style="justify-content:space-between"><span>Shared with the host</span><b>{$st.acked} / {$st.stored}</b></div>
+      {#if $st.refused}<div class="tag">
+          The host keeps at most {$st.limit.toLocaleString()} photos per player: {$st.refused.toLocaleString()} were not shared (host_limit)
+        </div>{/if}
       <div class="row" style="justify-content:space-between"><span class="muted">Fully analysed (picked photos only)</span><span>{$st.analysed}</span></div>
       {#if $st.skipped}<div class="row" style="justify-content:space-between">
           <span class="muted">Unreadable (skipped)</span><span>{$st.skipped}</span>

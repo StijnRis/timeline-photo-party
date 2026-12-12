@@ -95,6 +95,8 @@ const dateOf = (it: LibItem, allowFileDates: boolean): number | null => it.exifD
 
 const MAX_PLAYERS = 12
 const MAX_AUDIENCE = 60
+/** memory safety net on the presenter: photos beyond this are refused and the phone is told */
+const MAX_PHOTOS_PER_PLAYER = 20000
 const FETCH_TIMEOUT_MS = 25000
 /** folder photos that get analysed in full, as a multiple of the deck size (filters drop some of them) */
 const SUBSET_FACTOR = 3
@@ -627,6 +629,7 @@ export class HostGame {
     const mine = new Map(this.metas.filter((m) => m.ownerId === ownerId).map((m) => [m.clientId, m]))
     const have = new Set(mine.keys())
     const acked: string[] = []
+    const refused: string[] = []
     const added: MetaPhoto[] = []
     for (const it of items.slice(0, 200)) {
       if (!it || typeof it.id !== 'string' || !isFinite(it.date)) continue
@@ -646,6 +649,10 @@ export class HostGame {
           }
           this.scanned(known.id)
         }
+        continue
+      }
+      if (have.size >= MAX_PHOTOS_PER_PLAYER) {
+        refused.push(it.id)
         continue
       }
       have.add(it.id)
@@ -670,7 +677,7 @@ export class HostGame {
     }
     if (added.length) void saveMetas(added)
     owner.photosReady = have.size
-    this.connByPlayer.get(ownerId)?.send({ t: 'meta-ack', ids: acked })
+    this.connByPlayer.get(ownerId)?.send({ t: 'meta-ack', ids: acked, ...(refused.length ? { refused, limit: MAX_PHOTOS_PER_PLAYER } : {}) })
     this.statsSoon()
     this.scheduleSync()
   }
