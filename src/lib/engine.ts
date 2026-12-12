@@ -1,4 +1,5 @@
-import type { CardPub, LightningReveal, Phase, PlayerPub, RevealPub, Role, Settings, Snapshot } from './types'
+import type { CardPub, LatLon, LightningReveal, MapReveal, Phase, PlayerPub, RevealPub, Role, Settings, Snapshot } from './types'
+import { distanceKm } from './geo'
 import { DEFAULT_SETTINGS } from './types'
 
 export interface Photo {
@@ -6,6 +7,8 @@ export interface Photo {
   date: number
   hasTime: boolean
   ownerId: string | null
+  /** where it was taken (only known when the photo had GPS metadata) */
+  gps?: LatLon | null
   /** id the uploading phone knows this photo by */
   clientId?: string
   /** face embeddings found in the photo (stay on the presenter) */
@@ -48,6 +51,7 @@ export class Engine {
   slot: number | null = null
   slotLocked = false
   challenges: { id: string; slot: number }[] = []
+  mapGuesses = new Map<string, LatLon>()
   votes = new Map<string, number>()
   reveal: RevealPub | null = null
   winnerIds: string[] = []
@@ -115,6 +119,19 @@ export class Engine {
     }
   }
 
+  get usesTimeline(): boolean {
+    return this.settings.gameMode !== 'map'
+  }
+
+  get usesMap(): boolean {
+    return this.settings.gameMode !== 'timeline'
+  }
+
+  /** Cards dealt at the start: only meaningful when there is a timeline to place on. */
+  private get startCards(): number {
+    return this.usesTimeline ? this.settings.startingCards : 0
+  }
+
   get active(): EnginePlayer | undefined {
     return this.activeId ? this.player(this.activeId) : undefined
   }
@@ -132,11 +149,11 @@ export class Engine {
   start(): boolean {
     if (this.phase !== 'lobby') return false
     const seated = this.seated
-    if (seated.length < 1 || this.deck.length < seated.length * this.settings.startingCards + 1) return false
+    if (seated.length < 1 || this.deck.length < seated.length * this.startCards + 1) return false
     for (const p of seated) {
       p.tokens = this.settings.tokens
       p.cards = []
-      for (let i = 0; i < this.settings.startingCards; i++) {
+      for (let i = 0; i < this.startCards; i++) {
         const photo = this.takeAnchor(p)
         if (!photo) break
         p.cards.push({ id: photo.id, date: photo.date, hasTime: photo.hasTime })
@@ -213,6 +230,7 @@ export class Engine {
     this.notice = null
     this.reveal = null
     this.challenges = []
+    this.mapGuesses.clear()
     this.votes.clear()
     this.slot = null
     this.slotLocked = false
@@ -231,12 +249,12 @@ export class Engine {
     this.current = photo
     this.turnN++
     this.phase = 'turn'
-    this.startTimer(this.settings.turnSeconds * 1000, () => this.lock(a.id, true))
+    this.startTimer(this.settings.turnSeconds * 1000, () => (this.usesTimeline ? this.lock(a.id, true) : this.resolve()))
     this.changed()
   }
 
   place(pid: string, slot: number) {
-    if (this.phase !== 'turn' || pid !== this.activeId || this.slotLocked) return
+    if (!this.usesTimeline || this.phase !== 'turn' || pid !== this.activeId || this.slotLocked) return
     const a = this.active
     if (!a) return
     this.slot = Math.max(0, Math.min(a.cards.length, Math.floor(slot)))
@@ -245,15 +263,44 @@ export class Engine {
 
   /** lock in the placement. `force` is used when the timer runs out. */
   lock(pid: string, force = false) {
-    if (this.phase !== 'turn' || pid !== this.activeId || this.slotLocked) return
+    if (!this.usesTimeline || this.phase !== 'turn' || pid !== this.activeId || this.slotLocked) return
     if (this.slot == null && !force) return
     this.slotLocked = true
     this.clearTimer()
     const eligible = this.challengers()
-    if (!eligible.length || this.settings.challengeSeconds <= 0 || this.slot == null) return this.resolve()
+    // in "both" mode the window also stays open for players still pinning the map
+    const waitForMap = this.usesMap && !this.allGuessed()
+    const challengeable = eligible.length > 0 && this.settings.challengeSeconds > 0 && this.slot != null
+    if (!challengeable && !waitForMap) return this.resolve()
     this.phase = 'challenge'
-    this.startTimer(this.settings.challengeSeconds * 1000, () => this.resolve())
+    this.startTimer(Math.max(this.settings.challengeSeconds, waitForMap ? 10 : 0) * 1000, () => this.resolve())
     this.changed()
+  }
+
+  /** Everybody who is playing and online has locked in a map guess. */
+  private allGuessed(): boolean {
+    return this.seated.every((p) => !p.connected || this.mapGuesses.has(p.id))
+  }
+
+  /** A player pins where they think the photo was taken. One guess per photo, final. */
+  mapGuess(pid: string, pos: LatLon) {
+    if (!this.usesMap || (this.phase !== 'turn' && this.phase !== 'challenge') || !this.current?.gps) return
+    const p = this.player(pid)
+    if (!p || p.role !== 'player' || p.pending || this.mapGuesses.has(pid)) return
+    if (!isFinite(pos.lat) || !isFinite(pos.lon) || Math.abs(pos.lat) > 90 || Math.abs(pos.lon) > 180) return
+    this.mapGuesses.set(pid, { lat: pos.lat, lon: pos.lon })
+    this.maybeFinish()
+    this.changed()
+  }
+
+  /** Resolve early once nothing is left to wait for. */
+  private maybeFinish() {
+    if (this.phase === 'turn' && !this.usesTimeline) {
+      if (this.allGuessed()) this.resolve()
+    } else if (this.phase === 'challenge') {
+      const challengersDone = !this.challengers().some((c) => !this.challenges.some((x) => x.id === c.id))
+      if (challengersDone && (!this.usesMap || this.allGuessed())) this.resolve()
+    }
   }
 
   private challengers(): EnginePlayer[] {
@@ -271,12 +318,12 @@ export class Engine {
     if (s === this.slot) return
     p.tokens--
     this.challenges.push({ id: pid, slot: s })
-    if (!this.challengers().some((c) => !this.challenges.some((x) => x.id === c.id))) return this.resolve()
+    this.maybeFinish()
     this.changed()
   }
 
   vote(pid: string, slot: number) {
-    if (this.phase !== 'turn' || pid === this.activeId) return
+    if (!this.usesTimeline || this.phase !== 'turn' || pid === this.activeId) return
     const a = this.active
     if (!a || !this.player(pid)) return
     this.votes.set(pid, Math.max(0, Math.min(a.cards.length, Math.floor(slot))))
@@ -287,38 +334,48 @@ export class Engine {
     this.clearTimer()
     const a = this.active
     const photo = this.current
-    if (!a || !photo) return
-    const correct = this.slot != null && isCorrectSlot(a.cards, this.slot, photo.date)
-    const results = this.challenges.map((c) => ({ ...c, correct: isCorrectSlot(a.cards, c.slot, photo.date) }))
-    let awardedTo: string | null = null
+    if (!a || !photo || (this.phase !== 'turn' && this.phase !== 'challenge')) return
+    // timeline part
+    const timeline = this.usesTimeline
+    const correct = timeline && this.slot != null && isCorrectSlot(a.cards, this.slot, photo.date)
+    const results = timeline ? this.challenges.map((c) => ({ ...c, correct: isCorrectSlot(a.cards, c.slot, photo.date) })) : []
+    let timelineWinner: string | null = null
     let stolen = false
     if (correct) {
-      awardedTo = a.id
+      timelineWinner = a.id
     } else {
       const thief = results.find((r) => r.correct)
       if (thief) {
-        awardedTo = thief.id
+        timelineWinner = thief.id
         stolen = true
       }
     }
-    if (awardedTo) {
-      const w = this.player(awardedTo)
-      if (w) {
-        w.cards = sortCards([...w.cards, { id: photo.id, date: photo.date, hasTime: photo.hasTime }])
-        this.history.set(photo.id, photo)
-        if (w.cards.length >= this.settings.cardsToWin) this.pendingEnd = true
-      }
+    // map part: the closest pin wins
+    let map: MapReveal | null = null
+    if (this.usesMap && photo.gps) {
+      const guesses = [...this.mapGuesses].map(([id, g]) => ({ id, ...g, km: distanceKm(g, photo.gps!) })).sort((x, y) => x.km - y.km)
+      map = { ...photo.gps, guesses, winnerId: guesses[0]?.id ?? null }
+    }
+    const cardsTo = [...new Set([timelineWinner, map?.winnerId].filter((x): x is string => !!x))]
+    for (const id of cardsTo) {
+      const w = this.player(id)
+      if (!w) continue
+      w.cards = sortCards([...w.cards, { id: photo.id, date: photo.date, hasTime: photo.hasTime }])
+      this.history.set(photo.id, photo)
+      if (w.cards.length >= this.settings.cardsToWin) this.pendingEnd = true
     }
     this.reveal = {
       photoId: photo.id,
       date: photo.date,
       hasTime: photo.hasTime,
       correct,
-      awardedTo,
+      awardedTo: timelineWinner,
       stolen,
       faces: photo.people,
       ownerId: photo.ownerId,
-      slot: this.slot,
+      slot: timeline ? this.slot : null,
+      cardsTo,
+      map,
       challengerResults: results,
     }
     this.phase = 'reveal'
@@ -328,7 +385,8 @@ export class Engine {
   /** Host: skip the current timer / move on. */
   advance() {
     if (this.phase === 'turn') {
-      this.lock(this.activeId ?? '', true)
+      if (this.usesTimeline) this.lock(this.activeId ?? '', true)
+      else this.resolve()
     } else if (this.phase === 'challenge') this.resolve()
     else if (this.phase === 'reveal') this.nextTurn()
     else if (this.phase === 'lightning') this.resolveLightning()
@@ -341,13 +399,6 @@ export class Engine {
     if (this.current) this.deck.push(this.current)
     this.current = null
     this.nextTurn()
-  }
-
-  awardBonus(pid: string) {
-    const p = this.player(pid)
-    if (!p) return
-    p.tokens++
-    this.changed()
   }
 
   endNow() {
@@ -477,6 +528,7 @@ export class Engine {
               locked: this.slotLocked,
               timerMs: this.timerMs(),
               challenges: this.challenges,
+              guessed: [...this.mapGuesses.keys()],
               votes,
             }
           : null,

@@ -21,8 +21,8 @@ export const photoId = (f: File) => `${f.size.toString(36)}${f.lastModified.toSt
  */
 export async function analyzePicked(
   files: File[],
-  opts: { count: number; selfie: Float32Array[]; onProgress: (done: number, total: number) => void },
-): Promise<{ items: PhoneItem[]; undated: PhoneItem[]; skipped: number; faces: boolean }> {
+  opts: { count: number; needGps?: boolean; selfie: Float32Array[]; onProgress: (done: number, total: number) => void },
+): Promise<{ items: PhoneItem[]; undated: PhoneItem[]; skipped: number; noGps: number; faces: boolean }> {
   const faces = !!(await loadHuman())
   const items: PhoneItem[] = []
   let skipped = 0
@@ -36,10 +36,13 @@ export async function analyzePicked(
     }
     opts.onProgress(++done, files.length)
   }
-  const dated = items.filter((i) => i.a.date != null)
-  const undated = items.filter((i) => i.a.date == null)
+  // map modes need a location: photos without GPS metadata cannot be played
+  const noGps = opts.needGps ? items.filter((i) => !i.a.gps).length : 0
+  const usable = opts.needGps ? items.filter((i) => i.a.gps) : items
+  const dated = usable.filter((i) => i.a.date != null)
+  const undated = usable.filter((i) => i.a.date == null)
   const roster = opts.selfie.length ? [{ id: 'me', embeddings: opts.selfie }] : []
-  const byId = new Map(items.map((i) => [i.id, i]))
+  const byId = new Map(usable.map((i) => [i.id, i]))
   const cands: Candidate[] = dated.map((i) => ({
     id: i.id,
     date: i.a.date,
@@ -51,8 +54,8 @@ export async function analyzePicked(
   }))
   const chosen = selectPhotos(cands, { count: opts.count, people: roster.length ? ['me'] : [], minPerPerson: Math.min(3, Math.ceil(opts.count / 3)), minPixels: 100_000 })
   for (const c of chosen) byId.get(c.id)!.selected = true
-  for (const i of items) i.url = URL.createObjectURL(i.file)
-  return { items: dated, undated, skipped, faces }
+  for (const i of usable) i.url = URL.createObjectURL(i.file)
+  return { items: dated, undated, skipped, noGps, faces }
 }
 
 export async function prepareUpload(item: PhoneItem) {
@@ -66,5 +69,6 @@ export async function prepareUpload(item: PhoneItem) {
     faces: item.a.faces.map((f) => f.buffer.slice(0) as ArrayBuffer),
     data: await blob.arrayBuffer(),
     mime: 'image/jpeg',
+    gps: item.a.gps ?? null,
   }
 }

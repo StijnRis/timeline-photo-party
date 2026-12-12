@@ -23,6 +23,18 @@ Static site, no backend. Hosted on GitHub Pages, phones talk to the host screen 
 | **Player** | phone | Selfie, picks photos, places cards, challenges |
 | **Spectator** | phone | Votes on where a photo goes (crowd meter on the TV) and sends emoji reactions |
 
+## Game modes
+
+Chosen in the lobby:
+
+| Mode | How you win a card |
+| --- | --- |
+| 🗓️ **Timeline** | Place the photo in the right gap of your timeline (with challenges and steals, see below) |
+| 📍 **Map** | Everybody pins on a map where they think the photo was taken. The **closest pin** wins the card |
+| 🗓️📍 **Both** | Both at once: the active player places the photo on their timeline while everyone pins the map. The timeline winner and the closest pin each get the card |
+
+Map modes only use photos with GPS location data in their EXIF. Phones leave out photos without a location when picking, and in a folder library they are skipped. Map tiles come from OpenStreetMap, so the map needs internet access.
+
 ## How a game works
 
 1. The presenter opens the site, taps **Host a game** and gets a room code + QR code.
@@ -30,14 +42,13 @@ Static site, no backend. Hosted on GitHub Pages, phones talk to the host screen 
 3. Each player starts with one anchor photo (date visible). On your turn a photo appears on the TV and you have 30 s to tap the gap on your timeline where it belongs.
 4. **Reveal**: right = the card joins your timeline. Wrong = it is discarded.
 5. **Challenge / steal**: after someone locks in, others can spend a token to pick a different gap. If the active player was wrong and a challenger was right, the challenger steals the card.
-6. **Context bonus**: the host can give +1 token if the player names the event or place.
-7. First to N cards wins (default 10). A tie goes to a **lightning round**: everyone tied guesses the year, closest wins.
+6. First to N cards wins (default 10). A tie goes to a **lightning round**: everyone tied guesses the year, closest wins.
 
 Settings (lobby): which photos you get (**mix**, **never my own**, **always photos I'm in**), cards to win, timers, tokens, starting cards, how close in date a photo may be to cards you already have, photos per player, folder deck size, face-match threshold, password, approval of join requests, spectators on/off.
 
 ## Photos
 
-- **From phones**: each player picks photos. Everything is analysed *on the phone*: EXIF date, blur, near-duplicates (perceptual hash) and faces. The app picks the most varied subset (spread over time, sharpest of each duplicate group, covering you). Photos are resized to 1080 px / JPEG 0.7 and re-encoded (which strips EXIF and GPS) before they are sent. Photos with no date get a manual month/year field.
+- **From phones**: each player picks photos. Everything is analysed *on the phone*: EXIF date, blur, near-duplicates (perceptual hash) and faces. The app picks the most varied subset (spread over time, sharpest of each duplicate group, covering you). Photos are resized to 1080 px / JPEG 0.7 and re-encoded (which strips EXIF and GPS) before they are sent. In map modes only the coordinates are sent along (as numbers, to check guesses); they are revealed on the big screen after each round. Photos with no date get a manual month/year field.
 - **From a folder / USB stick**: the presenter loads a folder (1000+ photos is fine). Photos are indexed in the browser: EXIF dates are read from the first bytes of each file, images are decoded at reduced size, and results are cached in IndexedDB so a second run is instant. The game then draws a varied deck (default 200) using the same smart selection, with coverage of every player's face.
 - Photos from WhatsApp/Instagram usually lack a date. Pick from the camera roll, or enter the date manually (phones), or enable "use the file's modified date" (folder).
 

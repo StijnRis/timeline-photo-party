@@ -1,0 +1,87 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import L from 'leaflet'
+  import 'leaflet/dist/leaflet.css'
+  import type { LatLon } from '../lib/types'
+
+  export interface MapMarker extends LatLon {
+    label: string
+    color: string
+    /** the real location */
+    truth?: boolean
+  }
+
+  let {
+    pick = false,
+    value = null,
+    markers = [],
+    height = '320px',
+    onpick,
+  }: {
+    /** tapping the map drops a pin */
+    pick?: boolean
+    value?: LatLon | null
+    markers?: MapMarker[]
+    height?: string
+    onpick?: (pos: LatLon) => void
+  } = $props()
+
+  let el: HTMLDivElement
+  let map: L.Map | undefined
+  let layer: L.LayerGroup | undefined
+  let pin: L.Marker | undefined
+
+  const dot = (color: string, truth?: boolean) =>
+    L.divIcon({
+      className: 'gm-icon',
+      html: `<span class="gm-dot" style="background:${color}">${truth ? '⭐' : ''}</span>`,
+      iconSize: [0, 0],
+    })
+
+  onMount(() => {
+    map = L.map(el, { worldCopyJump: true, minZoom: 1, zoomControl: !pick, attributionControl: true }).setView([30, 10], 2)
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '© OpenStreetMap',
+    }).addTo(map)
+    layer = L.layerGroup().addTo(map)
+    if (pick) map.on('click', (e: L.LeafletMouseEvent) => onpick?.({ lat: e.latlng.lat, lon: ((((e.latlng.lng + 180) % 360) + 360) % 360) - 180 }))
+    // the container may still be laying out
+    setTimeout(() => map?.invalidateSize(), 50)
+    return () => map?.remove()
+  })
+
+  $effect(() => {
+    if (!map || !layer) return
+    layer.clearLayers()
+    for (const m of markers) {
+      const mk = L.marker([m.lat, m.lon], { icon: dot(m.color, m.truth), interactive: false, zIndexOffset: m.truth ? 1000 : 0 })
+      mk.bindTooltip(m.label, { permanent: true, direction: 'top', offset: [0, -8], className: 'gm-tip' })
+      mk.addTo(layer)
+    }
+    if (markers.length) {
+      const truth = markers.find((m) => m.truth)
+      if (truth) {
+        // dashed lines from every guess to the real spot
+        for (const m of markers) if (!m.truth) L.polyline([[m.lat, m.lon], [truth.lat, truth.lon]], { color: m.color, weight: 2, dashArray: '6 6', opacity: 0.8 }).addTo(layer)
+      }
+      map.fitBounds(L.latLngBounds(markers.map((m) => [m.lat, m.lon] as [number, number])), { padding: [50, 50], maxZoom: 12 })
+    }
+  })
+
+  $effect(() => {
+    if (!map) return
+    pin?.remove()
+    pin = undefined
+    if (value) pin = L.marker([value.lat, value.lon], { icon: dot('#ff4fa3'), interactive: false }).addTo(map)
+  })
+</script>
+
+<div bind:this={el} class="geomap" style="height:{height}"></div>
+
+<style>
+  .geomap { width: 100%; border-radius: 16px; overflow: hidden; background: #1c1840; z-index: 0; position: relative; }
+  :global(.gm-dot) { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 6px #000a; display: grid; place-items: center; font-size: 11px; }
+  :global(.gm-tip) { background: #14102b; color: #fff; border: 0; font-weight: 800; font-size: 12px; box-shadow: none; padding: 1px 6px; }
+  :global(.gm-tip::before) { display: none; }
+</style>
