@@ -155,7 +155,7 @@
 
     {#if sources.length}
       <table>
-        <thead><tr><th>From</th><th>Photos</th><th>Dated</th><th>Faces</th><th>Span</th><th>Appears in</th></tr></thead>
+        <thead><tr><th>From</th><th>Photos</th><th>Dated</th><th>Faces</th><th>Span</th></tr></thead>
         <tbody>
           {#each sources as [id, v]}
             <tr>
@@ -164,12 +164,10 @@
               <td>{v.dated}</td>
               <td>{v.faces}</td>
               <td>{v.minDate != null && v.maxDate != null ? `${fmtMonth(v.minDate)} → ${fmtMonth(v.maxDate)}` : '–'}</td>
-              <td>{id === 'library' ? '' : (st.appearances[id] ?? 0)}</td>
             </tr>
           {/each}
         </tbody>
       </table>
-      <div class="muted" style="font-size:.75rem">“Appears in” = photos (from everyone) that contain this player’s face, based on their selfies.</div>
     {:else}
       <div class="muted">No photos yet.</div>
     {/if}
