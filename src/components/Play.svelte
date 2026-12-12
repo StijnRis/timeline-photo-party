@@ -256,7 +256,9 @@
       </div>
       <div class="row" style="justify-content:center;gap:.5rem">
         {@render roleSwitch()}
-        {#if $ui.me.role === 'player'}<button type="button" class="ghost small" onclick={() => game.send({ t: 'role', role: 'player' })}>🤳 Change my selfies</button>{/if}
+        {#if $ui.me.role === 'player'}<button type="button" class="ghost small" onclick={() => game.send({ t: 'role', role: 'player' })}>
+            🤳 Change my selfies
+          </button>{/if}
       </div>
       {#if tab === 'photos'}
         <Uploader {game} {lib} />

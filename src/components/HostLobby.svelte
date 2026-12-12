@@ -1,7 +1,7 @@
 <script lang="ts">
   import { describeNetError, joinLink } from '../lib/net'
-  import type { HostGame } from '../lib/host'
-  import { fmtMonth } from '../lib/format'
+  import type { HostGame, HostUpload } from '../lib/host'
+  import { fmtMonth, fmtSecs, secsLeft } from '../lib/format'
   import { fmtSpan } from '../lib/stats'
   import Qr from './Qr.svelte'
   import SettingsForm from './SettingsForm.svelte'
@@ -25,6 +25,27 @@
     const sec = Math.round((((Date.now() - prep.startedAt) / prep.done) * (prep.total - prep.done)) / 1000)
     return sec > 60 ? `~${Math.round(sec / 60)} min left` : `~${sec}s left`
   })
+  /** phones that are still scanning their photos, with what is left */
+  const uploading = $derived(
+    players
+      .concat(audience)
+      .flatMap((p) =>
+        $ui.uploads[p.id]?.running
+          ? [{ p, u: $ui.uploads[p.id], left: secsLeft($ui.uploads[p.id].done, $ui.uploads[p.id].total, $ui.uploads[p.id].elapsedMs) }]
+          : [],
+      ),
+  )
+  const upTotal = $derived({
+    done: uploading.reduce((n, x) => n + x.u.done, 0),
+    total: uploading.reduce((n, x) => n + x.u.total, 0),
+    left: Math.max(0, ...uploading.map((x) => x.left ?? 0)),
+  })
+  /** one plain sentence about where the time goes, from the numbers both sides measured */
+  function diagnosis(u: HostUpload): string {
+    const inFlight = u.sent - u.received
+    if (inFlight > 500) return `${inFlight} photos are sent but not yet received: the connection or this screen is the slow part`
+    return 'The phone is the slow part: reading the photo files'
+  }
   const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 8)
 
   async function copy() {
@@ -103,6 +124,32 @@
     {/each}
     {#if audience.length}<div class="muted">👀 {audience.length} spectator(s): {audience.map((a) => a.name).join(', ')}</div>{/if}
   </div>
+
+  {#if uploading.length}
+    <div class="panel col">
+      <div class="row" style="justify-content:space-between">
+        <h3 style="margin:0">Still uploading ({uploading.length})</h3>
+        <b>{upTotal.done} / {upTotal.total} photos · {upTotal.left ? `~${fmtSecs(upTotal.left)} left` : 'estimating…'}</b>
+      </div>
+      {#each uploading as { p, u, left } (p.id)}
+        <div class="col" style="gap:.25rem">
+          <div class="row" style="justify-content:space-between">
+            <span>
+              <b>{p.name}</b>
+              {#if !p.connected}<span class="tag bad">offline: scan paused</span>{/if}
+            </span>
+            <span>{u.done} / {u.total} · {left == null ? 'estimating…' : `~${fmtSecs(left)} left`}</span>
+          </div>
+          <div class="bar"><i style="width:{u.total ? (u.done / u.total) * 100 : 0}%"></i></div>
+          <div class="muted" style="font-size:.8rem">
+            {u.elapsedMs ? Math.round((u.done / u.elapsedMs) * 1000) : 0} photos/s · reading a file takes {Math.round(u.readMs)} ms · this screen handles a batch
+            in
+            {Math.round(u.hostMs)} ms · {u.sent - u.received} sent but not received yet. {diagnosis(u)}.
+          </div>
+        </div>
+      {/each}
+    </div>
+  {/if}
 
   <div class="panel col">
     <div class="row" style="justify-content:space-between">

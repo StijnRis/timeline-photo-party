@@ -16,6 +16,15 @@
     if (files.length) lib.addFiles(files, game)
   }
 
+  let now = $state(Date.now())
+  $effect(() => {
+    if (!$st.analysing) return
+    const t = setInterval(() => (now = Date.now()), 1000)
+    return () => clearInterval(t)
+  })
+  const secs = $derived((($st.endedAt || now) - $st.startedAt) / 1000)
+  const acked = $derived($st.acked)
+
   const eta = $derived.by(() => {
     if (!$st.analysing || $st.done < 3) return ''
     const per = (Date.now() - $st.startedAt) / $st.done
@@ -67,6 +76,11 @@
       {$st.done}/{$st.total}
       {eta}
       {#if $st.note}· {$st.note}{/if}
+    </div>
+    <div class="muted center" style="font-size:.8rem">
+      {secs ? Math.round($st.done / secs) : 0} photos/s · reading a file takes {Math.round($st.readMs)} ms · {$st.sent} sent, {acked} confirmed by the host · {Math.round(
+        secs,
+      )} s
     </div>
     {#if $st.analysing}<button class="ghost small" onclick={() => lib.cancel()}>Stop (keeps what’s done)</button>{/if}
   {/if}

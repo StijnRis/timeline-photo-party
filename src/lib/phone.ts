@@ -25,6 +25,12 @@ export interface PhoneState {
   skipped: number
   faces: boolean | null
   startedAt: number
+  /** when the scan ended (0 while it runs) */
+  endedAt: number
+  /** photos handed to the connection */
+  sent: number
+  /** average time to read one file header, in ms */
+  readMs: number
   undated: UndatedItem[]
   served: number
   note: string
@@ -58,6 +64,9 @@ export class PhoneLibrary {
       skipped: 0,
       faces: null,
       startedAt: 0,
+      endedAt: 0,
+      sent: 0,
+      readMs: 0,
       undated: [],
       served: 0,
       note: '',
@@ -93,6 +102,9 @@ export class PhoneLibrary {
       done: 0,
       total: fresh.length,
       startedAt: Date.now(),
+      endedAt: 0,
+      sent: 0,
+      readMs: 0,
       note: fresh.length < files.length ? `${files.length - fresh.length} already added` : '',
     })
     try {
@@ -101,21 +113,34 @@ export class PhoneLibrary {
       /* optional */
     }
     let batch: MetaItem[] = []
+    let sent = 0
     const flush = () => {
       if (!batch.length) return
       game.send({ t: 'meta', items: batch })
+      sent += batch.length
       batch = []
     }
     let done = 0
     let skipped = 0
-    const sync = () => this.set({ done, skipped: this.cur.skipped + skipped, stored: this.metas.size })
+    let readTotal = 0
+    const report = (running: boolean) => {
+      const s = this.cur
+      const elapsedMs = Date.now() - s.startedAt
+      game.send({ t: 'progress', p: { done: s.done, total: s.total, sent: s.sent, elapsedMs, readMs: s.readMs, running } })
+    }
+    const sync = () => {
+      this.set({ done, skipped: this.cur.skipped + skipped, stored: this.metas.size, sent, readMs: done ? readTotal / done : 0 })
+      report(true)
+    }
     const queue = fresh.slice().reverse()
     const worker = async () => {
       for (let file = queue.pop(); file && !this.stop; file = queue.pop()) {
         const id = photoId(file)
         try {
           // quick scan: only the file header (date, place), nothing is decoded
+          const t0 = performance.now()
           const { date, gps } = await readMeta(file)
+          readTotal += performance.now() - t0
           this.files.set(id, file)
           if (date == null) {
             this.waiting.set(id, file)
@@ -137,9 +162,10 @@ export class PhoneLibrary {
       }
     }
     await Promise.all(Array.from({ length: SCAN_WORKERS }, worker))
-    sync()
     flush()
-    this.set({ analysing: false, note: this.stop ? 'Stopped' : '' })
+    this.set({ done, skipped: this.cur.skipped + skipped, stored: this.metas.size, sent, readMs: done ? readTotal / done : 0 })
+    this.set({ analysing: false, endedAt: Date.now(), note: this.stop ? 'Stopped' : '' })
+    report(false)
     this.wake?.release().catch(() => {})
   }
 
