@@ -442,6 +442,12 @@ export class HostGame {
         this.log('info', `${player.name}: ${player.embeddings.length} face scan(s) received`)
         void this.ensureFaces().then(() => this.statsSoon())
         break
+      case 'profile':
+        if (typeof msg.avatar === 'string' && msg.avatar.startsWith('data:image/') && msg.avatar.length < 30000) player.avatar = msg.avatar
+        player.ready = true
+        this.log('info', `${player.name} is ready`)
+        this.sync()
+        break
       case 'meta':
         this.onMeta(player.id, msg.items)
         break
@@ -528,8 +534,7 @@ export class HostGame {
       while (taken.has(`${name} ${i}`.toLowerCase())) i++
       name = `${name} ${i}`
     }
-    const avatar = typeof msg.avatar === 'string' && msg.avatar.startsWith('data:image/') && msg.avatar.length < 30000 ? msg.avatar : null
-    const p = e.addPlayer({ id: randomId(6), name, role, token: randomId(16), avatar, pending: s.requireApproval })
+    const p = e.addPlayer({ id: randomId(6), name, role, token: randomId(16), avatar: null, pending: s.requireApproval })
     this.connByPlayer.set(p.id, conn)
     this.playerByConn.set(conn.id, p.id)
     this.log('info', `${p.name} ${p.pending ? 'asks to join' : 'joined'} as ${p.role}`)

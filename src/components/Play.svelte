@@ -113,8 +113,14 @@
   function join(e: Event) {
     e.preventDefault()
     localStorage.setItem('tpp-name', name)
-    game.join({ name: name.trim(), role, password, avatar })
+    game.join({ name: name.trim(), role, password })
+  }
+
+  /** last step for players: hand over the selfies and mark this phone as ready */
+  function finishProfile(e: Event) {
+    e.preventDefault()
     sendFaces()
+    game.send({ t: 'profile', avatar })
   }
 </script>
 
@@ -158,40 +164,44 @@
           <label class="row grow panel" style="padding:.7rem"><input type="radio" bind:group={role} value="player" /> 🎮 Play</label>
           <label class="row grow panel" style="padding:.7rem"><input type="radio" bind:group={role} value="audience" /> 👀 Just watch</label>
         </div>
-        {#if role === 'player'}
-          <div class="col">
-            <b>Add up to 3 selfies <span class="muted" style="font-weight:400">(optional)</span></b>
-            <div class="muted" style="font-size:.85rem">
-              We use them to recognise you in photos, so you can get photos you’re in (or never get them). You can join with 0, 1, 2 or 3 selfies; three
-              different ones make it much more reliable.
-            </div>
-            <div class="row" style="gap:.6rem;flex-wrap:nowrap">
-              {#each selfies as s, i}
-                <label class="selfie" class:ok={s?.ok} class:bad={s && !s.ok} class:next={i === nextSlot}>
-                  {#if s}<img src={s.url} alt="Selfie {i + 1}" />{:else}<span>🤳</span>{/if}
-                  <small>{i + 1}</small>
-                  <input type="file" accept="image/*" capture="user" style="display:none" onchange={(e) => onSelfie(e, i)} disabled={selfieBusy} />
-                </label>
-              {/each}
-            </div>
-            {#if nextSlot >= 0}<div style="color:var(--yellow)">
-                {taken === 0 ? 'Optional: ' : ''}Selfie {nextSlot + 1}: {SELFIE_STEPS[nextSlot]}. Tap the highlighted frame.
-              </div>{:else}<div style="color:var(--green)">✓ All three done. Tap a frame to retake one.</div>{/if}
-            {#if selfieNote}<div class="muted" style="font-size:.85rem">{selfieNote}</div>{/if}
-            {#if hadFailure && !skipFaces && filled >= 1}
-              <button type="button" class="ghost small" onclick={() => (skipFaces = true)}>Face not found? Continue without face recognition</button>
-            {/if}
-            <div class="muted" style="font-size:.78rem">
-              Your face is analysed on this phone. Only a list of numbers (not the pictures) goes to the host screen, and it is forgotten when the game ends.
-            </div>
-          </div>
-        {/if}
         <div>
           <label for="pw">Room password (shown on the host screen)</label>
           <input id="pw" bind:value={password} inputmode="numeric" autocomplete="off" />
         </div>
       </div>
-      <button class="pink big" disabled={!name.trim() || selfieBusy}>{role === 'player' && taken === 0 ? 'Join without selfies' : 'Join'}</button>
+      <button class="pink big" disabled={!name.trim()}>Join</button>
+      {#if !$ui.online}<div class="err center">Connection lost, reconnecting…</div>{/if}
+    </form>
+  {:else if $ui.stage === 'joined' && $ui.me && $ui.me.role === 'player' && $ui.snap && !$ui.snap.players.find((p) => p.id === $ui.me?.id)?.ready}
+    <form class="col" onsubmit={finishProfile}>
+      <h1>Set up your profile</h1>
+      <div class="panel col">
+        <b>Add up to 3 selfies <span class="muted" style="font-weight:400">(optional)</span></b>
+        <div class="muted" style="font-size:.85rem">
+          We use them to recognise you in photos, so you can get photos you’re in (or never get them). You can join with 0, 1, 2 or 3 selfies; three
+          different ones make it much more reliable.
+        </div>
+        <div class="row" style="gap:.6rem;flex-wrap:nowrap">
+          {#each selfies as s, i}
+            <label class="selfie" class:ok={s?.ok} class:bad={s && !s.ok} class:next={i === nextSlot}>
+              {#if s}<img src={s.url} alt="Selfie {i + 1}" />{:else}<span>🤳</span>{/if}
+              <small>{i + 1}</small>
+              <input type="file" accept="image/*" capture="user" style="display:none" onchange={(e) => onSelfie(e, i)} disabled={selfieBusy} />
+            </label>
+          {/each}
+        </div>
+        {#if nextSlot >= 0}<div style="color:var(--yellow)">
+            {taken === 0 ? 'Optional: ' : ''}Selfie {nextSlot + 1}: {SELFIE_STEPS[nextSlot]}. Tap the highlighted frame.
+          </div>{:else}<div style="color:var(--green)">✓ All three done. Tap a frame to retake one.</div>{/if}
+        {#if selfieNote}<div class="muted" style="font-size:.85rem">{selfieNote}</div>{/if}
+        {#if hadFailure && !skipFaces && filled >= 1}
+          <button type="button" class="ghost small" onclick={() => (skipFaces = true)}>Face not found? Continue without face recognition</button>
+        {/if}
+        <div class="muted" style="font-size:.78rem">
+          Your face is analysed on this phone. Only a list of numbers (not the pictures) goes to the host screen, and it is forgotten when the game ends.
+        </div>
+      </div>
+      <button class="pink big" disabled={selfieBusy}>{taken === 0 ? 'Ready, without selfies' : 'I’m ready'}</button>
       {#if !$ui.online}<div class="err center">Connection lost, reconnecting…</div>{/if}
     </form>
   {:else if $ui.stage === 'joined' && $ui.me}

@@ -96,6 +96,7 @@ export class Engine {
       tokens: this.settings.tokens,
       photosReady: 0,
       pending: !!p.pending,
+      ready: p.role === 'audience',
       token: p.token,
       avatar: p.avatar,
       embeddings: [],
@@ -645,6 +646,7 @@ export class Engine {
         token: p.token,
         avatar: p.avatar,
         pending: p.pending,
+        ready: p.ready,
         tokens: p.tokens,
         photosReady: p.photosReady,
         cards: p.cards,
@@ -670,6 +672,7 @@ export class Engine {
       token: p.token,
       avatar: p.avatar,
       pending: p.pending,
+      ready: p.ready ?? true,
       tokens: p.tokens,
       photosReady: p.photosReady,
       cards: p.cards,
@@ -720,6 +723,7 @@ export class Engine {
       tokens: p.tokens,
       photosReady: p.photosReady,
       pending: p.pending,
+      ready: p.ready,
     }))
     const votes = a ? new Array(a.cards.length + 1).fill(0) : []
     if (a) for (const s of this.votes.values()) if (s < votes.length) votes[s]++

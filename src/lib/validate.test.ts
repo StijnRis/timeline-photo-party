@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type Snapshot } from './types'
 import { isValidClientMsg, isValidHostMsg, publicSnapshot, safeEqual } from './validate'
 
-const hello = { t: 'hello', token: null, name: 'A', role: 'player', password: '', avatar: null }
+const hello = { t: 'hello', token: null, name: 'A', role: 'player', password: '' }
 
 describe('isValidClientMsg', () => {
   it('accepts well-formed messages', () => {

@@ -118,7 +118,7 @@ describe('host crash and resume', () => {
     for (const [i, p] of phones.entries()) {
       vi.stubGlobal('localStorage', stores[i])
       p.game.start()
-      p.game.join({ name: i ? 'Bob' : 'Ann', role: 'player', password: '', avatar: null })
+      p.game.join({ name: i ? 'Bob' : 'Ann', role: 'player', password: '' })
       await flush()
       p.game.onWant = (id) => p.send({ t: 'photo-data', id, data: new Uint8Array(400).buffer })
       p.send({ t: 'meta', items: Array.from({ length: 12 }, (_, k) => meta(k, i)) })

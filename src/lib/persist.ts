@@ -19,6 +19,8 @@ export interface SavedPlayer {
   token: string
   avatar: string | null
   pending: boolean
+  /** missing in sessions saved before profiles were a separate step */
+  ready?: boolean
   tokens: number
   photosReady: number
   cards: CardPub[]

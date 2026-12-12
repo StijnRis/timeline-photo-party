@@ -43,8 +43,8 @@ const CLIENT_CHECKS: { [K in ClientMsg['t']]: Check } = {
     (x.token === null || isStr(x.token, 64)) &&
     isStr(x.name, 200) &&
     (x.role === 'player' || x.role === 'audience') &&
-    isStr(x.password, 200) &&
-    (x.avatar === null || isStr(x.avatar, 30000)),
+    isStr(x.password, 200),
+  profile: (x) => x.avatar === null || (isStr(x.avatar, 30000)),
   faces: (x) => isEmbeddings(x.embeddings, 6),
   meta: (x) => Array.isArray(x.items) && x.items.length <= 200 && x.items.every(isMeta),
   'photo-data': (x) => isStr(x.id, 64) && isBuf(x.data, MAX_PHOTO_BYTES),

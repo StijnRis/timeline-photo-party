@@ -90,6 +90,7 @@
         {#if $ui.avatars[p.id]}<img class="avatar" src={$ui.avatars[p.id]} alt="" />{:else}<div class="avatar">{p.name[0]}</div>{/if}
         <span class="grow"><b>{p.name}</b></span>
         <span class="tag" class:ok={p.connected} class:bad={!p.connected}>{p.connected ? 'online' : 'offline'}</span>
+        <span class="tag" class:ok={p.ready}>{p.ready ? '✓ ready' : 'setting up profile…'}</span>
         <span class="tag">📷 {p.photosReady} photos</span>
         <button class="ghost small" onclick={() => game.kick(p.id)} aria-label="Remove {p.name}">✕</button>
       </div>
@@ -201,9 +202,10 @@
   {/if}
 
   {#if $ui.error}<div class="err">{$ui.error}</div>{/if}
-  <button class="pink big" disabled={$ui.starting || !players.length} onclick={() => game.startGame()}>
+  <button class="pink big" disabled={$ui.starting || !players.length || players.some((p) => !p.ready)} onclick={() => game.startGame()}>
     {$ui.starting ? 'Picking photos…' : '🎉 Start the game'}
   </button>
+  {#if players.some((p) => !p.ready)}<div class="muted center">Waiting for everybody to be ready. Remove anyone who is stuck with ✕.</div>{/if}
 </div>
 
 {#if prep}

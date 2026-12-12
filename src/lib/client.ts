@@ -21,7 +21,6 @@ export interface JoinInfo {
   name: string
   role: Role
   password: string
-  avatar: string | null
 }
 
 const LAST_ROOM_KEY = 'tpp-last-room'
@@ -102,7 +101,7 @@ export class ClientGame {
 
   private saveInfo(i: JoinInfo) {
     try {
-      localStorage.setItem(`${this.tokenKey}-info`, JSON.stringify({ ...i, avatar: null }))
+      localStorage.setItem(`${this.tokenKey}-info`, JSON.stringify(i))
     } catch {
       /* ignore */
     }
@@ -111,7 +110,7 @@ export class ClientGame {
   private loadInfo(): JoinInfo | null {
     try {
       const s = localStorage.getItem(`${this.tokenKey}-info`)
-      return s ? { ...JSON.parse(s), avatar: null } : null
+      return s ? (JSON.parse(s) as JoinInfo) : null
     } catch {
       return null
     }
@@ -135,7 +134,6 @@ export class ClientGame {
       name: info?.name ?? '',
       role: info?.role ?? 'player',
       password: info?.password ?? '',
-      avatar: info?.avatar ?? null,
     })
   }
 

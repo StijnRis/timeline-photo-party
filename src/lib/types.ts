@@ -76,6 +76,8 @@ export interface PlayerPub {
   tokens: number
   photosReady: number
   pending: boolean
+  /** the player finished their profile (selfies); spectators are ready as soon as they are let in */
+  ready: boolean
 }
 
 export interface MapReveal extends LatLon {
@@ -161,7 +163,9 @@ export interface MetaItem {
 }
 
 export type ClientMsg =
-  | { t: 'hello'; token: string | null; name: string; role: Role; password: string; avatar: string | null }
+  | { t: 'hello'; token: string | null; name: string; role: Role; password: string }
+  /** sent once the player is let in and has set up their profile */
+  | { t: 'profile'; avatar: string | null }
   | { t: 'faces'; embeddings: ArrayBuffer[] }
   /** metadata + tiny preview for photos; the full image is only sent when the host asks for it */
   | { t: 'meta'; items: MetaItem[] }
