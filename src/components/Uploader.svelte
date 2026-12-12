@@ -55,6 +55,10 @@
     🖼️ {$st.stored ? 'Add more photos' : 'Choose photos'}
     <input type="file" multiple accept="image/*" style="display:none" onchange={pick} disabled={$st.analysing} />
   </label>
+  <label class="btn ghost" style="cursor:pointer">
+    📁 Load a photo folder
+    <input type="file" multiple webkitdirectory style="display:none" onchange={pick} disabled={$st.analysing} />
+  </label>
 
   {#if $st.analysing || $st.done}
     <div class="bar"><i style="width:{$st.total ? ($st.done / $st.total) * 100 : 0}%"></i></div>

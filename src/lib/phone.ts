@@ -1,6 +1,6 @@
 import { writable, type Writable } from 'svelte/store'
 import type { ClientGame } from './client'
-import { analyzeFile, resizeToJpeg, type Analysis } from './analyze'
+import { analyzeFile, IMAGE_RE, resizeToJpeg, type Analysis } from './analyze'
 import { loadHuman } from './faces'
 import type { MetaItem } from './types'
 
@@ -83,6 +83,7 @@ export class PhoneLibrary {
 
   async addFiles(files: File[], game: ClientGame) {
     this.stop = false
+    files = files.filter((f) => IMAGE_RE.test(f.name) || f.type.startsWith('image/'))
     const fresh = files.filter((f) => !this.files.has(photoId(f)))
     this.set({
       analysing: true,
