@@ -8,7 +8,12 @@ const PREFIX = 'tpp-'
 /** Free public relays (Google STUN, PeerJS' community TURN). The same defaults PeerJS ships with. */
 export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
-  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+  {
+    // UDP first, plus TCP for networks (wifi, hotspots) that drop UDP to port 3478
+    urls: ['eu-0', 'us-0'].flatMap((r) => [`turn:${r}.turn.peerjs.com:3478`, `turn:${r}.turn.peerjs.com:3478?transport=tcp`]),
+    username: 'peerjs',
+    credential: 'peerjsp',
+  },
 ]
 
 /**
