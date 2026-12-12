@@ -136,7 +136,6 @@ export class ClientGame {
       name: info?.name ?? '',
       role: info?.role ?? 'player',
       password: info?.password ?? '',
-      avatar: null,
     })
   }
 
