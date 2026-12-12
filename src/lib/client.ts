@@ -68,6 +68,7 @@ export class ClientGame {
   ui: Writable<ClientUi>
   onWelcome: (m: Extract<HostMsg, { t: 'welcome' }>) => void = () => {}
   onWant: (id: string) => void = () => {}
+  onScanFaces: (ids: string[]) => void = () => {}
   private info: JoinInfo | null = null
   private tokenKey: string
 
@@ -196,6 +197,9 @@ export class ClientGame {
         break
       case 'want':
         this.onWant(m.id)
+        break
+      case 'scan-faces':
+        this.onScanFaces(m.ids)
         break
     }
   }

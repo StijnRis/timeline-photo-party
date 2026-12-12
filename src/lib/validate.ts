@@ -49,6 +49,8 @@ const CLIENT_CHECKS: { [K in ClientMsg['t']]: Check } = {
   profile: (x) => x.avatar === null || isStr(x.avatar, 30000),
   faces: (x) => isEmbeddings(x.embeddings, 6),
   meta: (x) => Array.isArray(x.items) && x.items.length <= 200 && x.items.every(isMeta),
+  'face-data': (x) =>
+    Array.isArray(x.items) && x.items.length <= 200 && x.items.every((it: any) => it && isStr(it.id, 64) && isEmbeddings(it.faces, 12)),
   'photo-data': (x) => isStr(x.id, 64) && isBuf(x.data, MAX_PHOTO_BYTES),
   'photo-missing': (x) => isStr(x.id, 64),
   place: (x) => isNum(x.slot),
@@ -71,6 +73,7 @@ const HOST_CHECKS: { [K in HostMsg['t']]: Check } = {
     x.have.length <= 100_000 &&
     x.have.every((i) => isStr(i, 64)) &&
     typeof x.started === 'boolean',
+  'scan-faces': (x) => Array.isArray(x.ids) && x.ids.length <= 100_000 && x.ids.every((i) => isStr(i, 64)),
   pending: () => true,
   denied: (x) => isStr(x.reason, 500),
   version: (x) => isNum(x.build),

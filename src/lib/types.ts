@@ -169,6 +169,8 @@ export type ClientMsg =
   | { t: 'faces'; embeddings: ArrayBuffer[] }
   /** metadata + tiny preview for photos; the full image is only sent when the host asks for it */
   | { t: 'meta'; items: MetaItem[] }
+  /** face embeddings of the photos the host asked for with 'scan-faces' (an empty list = no face found) */
+  | { t: 'face-data'; items: { id: string; faces: ArrayBuffer[] }[] }
   | { t: 'photo-data'; id: string; data: ArrayBuffer }
   | { t: 'photo-missing'; id: string }
   | { t: 'place'; slot: number }
@@ -192,4 +194,6 @@ export type HostMsg =
   | { t: 'snap'; snap: Snapshot }
   | { t: 'meta-ack'; ids: string[] }
   | { t: 'want'; id: string }
+  /** the photos picked for the game: scan these for faces (everything else is never face-scanned) */
+  | { t: 'scan-faces'; ids: string[] }
   | { t: 'pong' }

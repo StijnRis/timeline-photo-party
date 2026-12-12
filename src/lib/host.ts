@@ -116,6 +116,10 @@ export class HostGame {
   private abortIndex = false
   private scan: Promise<void> = Promise.resolve()
   private prepStop: (() => void) | null = null
+  /** phone photos waiting for their face scan, by meta id */
+  private pendingFaces = new Map<string, MetaPhoto>()
+  private facesDone = new Set<string>()
+  private onFacesScanned: (() => void) | null = null
   private slideTimer: ReturnType<typeof setInterval> | null = null
   private raf: ReturnType<typeof setTimeout> | null = null
   private wake: { release(): Promise<void> } | null = null
@@ -459,6 +463,9 @@ export class HostGame {
       case 'meta':
         this.onMeta(player.id, msg.items)
         break
+      case 'face-data':
+        this.onFaceData(player.id, msg.items)
+        break
       case 'photo-data':
         this.onPhotoData(player.id, msg.id, msg.data)
         break
@@ -519,6 +526,8 @@ export class HostGame {
       e.setConnected(existing.id, true)
       this.log('info', `${existing.name} reconnected`)
       for (const w of this.waiters.values()) if (w.ownerId === existing.id) conn.send({ t: 'want', id: w.clientId })
+      const rescan = [...this.pendingFaces.values()].filter((m) => m.ownerId === existing.id).map((m) => m.clientId)
+      if (rescan.length) conn.send({ t: 'scan-faces', ids: rescan })
       if (existing.pending) conn.send({ t: 'pending' })
       else conn.send({ t: 'welcome', playerId: existing.id, token: existing.token, role: existing.role, have: this.havePhotos(existing.id), started: e.locked })
       conn.send({ t: 'snap', snap: publicSnapshot(e.snapshot()) })
@@ -750,21 +759,24 @@ export class HostGame {
 
   // ---- preparing the folder photos --------------------------------------------------------
   /**
-   * Pick about SUBSET_FACTOR x deckSize folder photos spread over time and place and analyse
-   * them (this is the slow part). Starting early (prepStop) uses whatever is finished.
+   * Pick about SUBSET_FACTOR x deckSize photos spread over time and place, from phones and folder
+   * alike, and do the slow work (decoding, faces) for those only. Starting early (prepStop) uses
+   * whatever is finished.
    */
   private async analyseSubset(faces: boolean) {
     const e = this.engine
     const allow = e.settings.allowFileDates
     const needGps = e.rules.needsGps
-    const usable = this.library.filter((it) => dateOf(it, allow) != null && (!needGps || it.gps))
-    const picked = spreadSample(
-      usable.map((it) => ({ it, date: dateOf(it, allow), gps: it.gps })),
-      e.settings.deckSize * SUBSET_FACTOR,
-    ).map((x) => x.it)
-    const todo = picked.filter((it) => !it.a)
-    if (!todo.length) return
-    const prep: PrepState = { done: 0, total: todo.length, startedAt: Date.now() }
+    type Pick = { lib?: LibItem; meta?: MetaPhoto; date: number | null; gps: LatLon | null }
+    const pool: Pick[] = [
+      ...this.library.filter((it) => dateOf(it, allow) != null && (!needGps || it.gps)).map((it) => ({ lib: it, date: dateOf(it, allow), gps: it.gps })),
+      ...this.metas.filter((m) => e.player(m.ownerId) && (!needGps || m.gps)).map((m) => ({ meta: m, date: m.date, gps: m.gps ?? null })),
+    ]
+    const picked = spreadSample(pool, e.settings.deckSize * SUBSET_FACTOR)
+    const libTodo = picked.flatMap((x) => (x.lib && !x.lib.a ? [x.lib] : []))
+    const phoneTodo = faces ? picked.flatMap((x) => (x.meta && !this.facesDone.has(x.meta.id) ? [x.meta] : [])) : []
+    if (!libTodo.length && !phoneTodo.length) return
+    const prep: PrepState = { done: 0, total: libTodo.length + phoneTodo.length, startedAt: Date.now() }
     let stopped = false
     const stop = new Promise<void>((resolve) => {
       this.prepStop = () => {
@@ -775,9 +787,9 @@ export class HostGame {
     e.preparing = true
     this.patch({ prep: { ...prep } })
     this.sync()
-    this.startSlides(new Set(picked))
-    // spread-out order: any prefix of `todo` is already a good spread
-    const queue = todo.slice().reverse()
+    this.startSlides(new Set(picked.flatMap((x) => (x.lib ? [x.lib] : []))))
+    // spread-out order: any prefix of `libTodo` is already a good spread
+    const queue = libTodo.slice().reverse()
     const worker = async () => {
       for (let it = queue.pop(); it && !stopped; it = queue.pop()) {
         try {
@@ -789,7 +801,42 @@ export class HostGame {
         this.patch({ prep: { ...prep } })
       }
     }
-    await Promise.race([Promise.all(Array.from({ length: ANALYSE_WORKERS }, worker)), stop])
+    // the phones scan their picked photos themselves; every answer counts as one step
+    const phones = new Promise<void>((resolve) => {
+      if (!phoneTodo.length) return resolve()
+      this.onFacesScanned = () => {
+        prep.done++
+        this.patch({ prep: { ...prep } })
+        if (!this.pendingFaces.size) resolve()
+      }
+      const byOwner = new Map<string, string[]>()
+      for (const m of phoneTodo) {
+        byOwner.set(m.ownerId, [...(byOwner.get(m.ownerId) ?? []), m.clientId])
+        this.pendingFaces.set(m.id, m)
+      }
+      for (const [owner, ids] of byOwner) this.connByPlayer.get(owner)?.send({ t: 'scan-faces', ids })
+    })
+    await Promise.race([Promise.all([...Array.from({ length: ANALYSE_WORKERS }, worker), phones]), stop])
+    this.pendingFaces.clear()
+    this.onFacesScanned = null
+  }
+
+  private onFaceData(ownerId: string, items: { id: string; faces: ArrayBuffer[] }[]) {
+    if (!Array.isArray(items)) return
+    const changed: MetaPhoto[] = []
+    for (const it of items.slice(0, 200)) {
+      const m = this.pendingFaces.get(`${ownerId}-${it?.id}`)
+      if (!m) continue
+      m.faces = (it.faces ?? []).slice(0, 12).flatMap((b) => {
+        const x = toBuffer(b)
+        return x ? [new Float32Array(x)] : []
+      })
+      this.facesDone.add(m.id)
+      this.pendingFaces.delete(m.id)
+      changed.push(m)
+      this.onFacesScanned?.()
+    }
+    if (changed.length) void saveMetas(changed)
   }
 
   private endPrep() {

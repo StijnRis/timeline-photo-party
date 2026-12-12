@@ -74,12 +74,12 @@
   {#if $st.stored || $st.undated.length}
     <div class="panel col" style="gap:.4rem">
       <div class="row" style="justify-content:space-between"><span>Shared with the host</span><b>{$st.acked} / {$st.stored}</b></div>
-      <div class="row" style="justify-content:space-between"><span class="muted">With faces</span><span>{$st.withFaces}</span></div>
+      <div class="row" style="justify-content:space-between"><span class="muted">Face-scanned (picked photos only)</span><span>{$st.faceScans}</span></div>
       {#if $st.skipped}<div class="row" style="justify-content:space-between">
           <span class="muted">Unreadable (skipped)</span><span>{$st.skipped}</span>
         </div>{/if}
       <div class="row" style="justify-content:space-between">
-        <span class="muted">Face recognition</span><span>{$st.faces == null ? '…' : $st.faces ? 'on' : 'not available'}</span>
+        <span class="muted">Face recognition</span><span>{$st.faces == null ? 'starts when the game is built' : $st.faces ? 'on' : 'not available'}</span>
       </div>
       {#if $st.served}<div class="row" style="justify-content:space-between"><span class="muted">Sent during the game</span><span>{$st.served}</span></div>{/if}
     </div>

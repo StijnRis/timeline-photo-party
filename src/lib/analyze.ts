@@ -123,6 +123,21 @@ async function decode(file: File, maxSide: number): Promise<ImageBitmap> {
   return probe
 }
 
+async function facesIn(bitmap: ImageBitmap): Promise<Float32Array[]> {
+  const s = Math.min(1, 800 / Math.max(bitmap.width, bitmap.height))
+  return detectFaces(drawScaled(bitmap, Math.round(bitmap.width * s), Math.round(bitmap.height * s)))
+}
+
+/** Face embeddings of one photo: the slow part, so only done for photos that were picked. */
+export async function facesOf(file: Blob): Promise<Float32Array[]> {
+  const bitmap = await decode(file as File, 960)
+  try {
+    return await facesIn(bitmap)
+  } finally {
+    bitmap.close()
+  }
+}
+
 export interface AnalyzeOptions {
   faces: boolean
   allowFileDate: boolean
@@ -140,14 +155,8 @@ export async function analyzeFile(file: File, o: AnalyzeOptions): Promise<Analys
   }
   const bitmap = await decode(file, 960)
   try {
-    let faces: Float32Array[] = []
-    let facesDone = false
-    if (o.faces && facesAvailable()) {
-      const maxSide = Math.max(bitmap.width, bitmap.height)
-      const s = Math.min(1, 800 / maxSide)
-      faces = await detectFaces(drawScaled(bitmap, Math.round(bitmap.width * s), Math.round(bitmap.height * s)))
-      facesDone = true
-    }
+    const facesDone = o.faces && facesAvailable()
+    const faces = facesDone ? await facesIn(bitmap) : []
     return {
       name: file.name,
       date,

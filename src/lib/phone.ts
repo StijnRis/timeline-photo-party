@@ -1,6 +1,6 @@
 import { writable, type Writable } from 'svelte/store'
 import type { ClientGame } from './client'
-import { analyzeFile, IMAGE_RE, resizeToJpeg, type Analysis } from './analyze'
+import { analyzeFile, facesOf, IMAGE_RE, resizeToJpeg, type Analysis } from './analyze'
 import { loadHuman } from './faces'
 import type { MetaItem } from './types'
 
@@ -18,7 +18,8 @@ export interface PhoneState {
   total: number
   stored: number
   acked: number
-  withFaces: number
+  /** photos face-scanned so far (only the ones the host picked) */
+  faceScans: number
   skipped: number
   faces: boolean | null
   startedAt: number
@@ -51,7 +52,7 @@ export class PhoneLibrary {
       total: 0,
       stored: 0,
       acked: 0,
-      withFaces: 0,
+      faceScans: 0,
       skipped: 0,
       faces: null,
       startedAt: 0,
@@ -97,8 +98,6 @@ export class PhoneLibrary {
     } catch {
       /* optional */
     }
-    const faces = !!(await loadHuman((n) => this.set({ note: n })))
-    this.set({ faces, note: '' })
     let batch: MetaItem[] = []
     const flush = () => {
       if (!batch.length) return
@@ -110,7 +109,7 @@ export class PhoneLibrary {
       if (this.stop) break
       const id = photoId(file)
       try {
-        const a = await analyzeFile(file, { faces, allowFileDate: false })
+        const a = await analyzeFile(file, { faces: false, allowFileDate: false })
         this.files.set(id, file)
         if (a.date == null) {
           this.waiting.set(id, { file, a })
@@ -120,7 +119,7 @@ export class PhoneLibrary {
           this.metas.set(id, meta)
           batch.push(meta)
           if (batch.length >= 8) flush()
-          this.set({ stored: this.metas.size, withFaces: this.cur.withFaces + (a.faces.length ? 1 : 0) })
+          this.set({ stored: this.metas.size })
         }
       } catch {
         this.set({ skipped: this.cur.skipped + 1 })
@@ -147,7 +146,7 @@ export class PhoneLibrary {
       sharp: a.sharp,
       w: a.w,
       h: a.h,
-      faces: a.faces.map((f) => f.buffer.slice(0) as ArrayBuffer),
+      faces: [],
       thumb,
     }
   }
@@ -193,6 +192,25 @@ export class PhoneLibrary {
   resend(game: ClientGame) {
     const todo = [...this.metas.values()].filter((m) => !this.acked.has(m.id))
     for (let i = 0; i < todo.length; i += 8) game.send({ t: 'meta', items: todo.slice(i, i + 8) })
+  }
+
+  /** the host picked these photos for the game: face-scan them (the only face work a phone does) */
+  async scanFaces(game: ClientGame, ids: string[]) {
+    const ready = !!(await loadHuman((n) => this.set({ note: n })))
+    this.set({ faces: ready, note: '' })
+    for (const id of ids) {
+      const file = this.files.get(id)
+      let faces: Float32Array[] = []
+      if (ready && file) {
+        try {
+          faces = await facesOf(file)
+        } catch {
+          /* unreadable: counts as no faces */
+        }
+      }
+      game.send({ t: 'face-data', items: [{ id, faces: faces.map((f) => f.buffer.slice(0) as ArrayBuffer) }] })
+      this.set({ faceScans: this.cur.faceScans + 1 })
+    }
   }
 
   /** the host picked one of our photos: send the full (resized) image */
