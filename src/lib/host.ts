@@ -504,8 +504,8 @@ export class HostGame {
     const ready = get(this.ui).facesReady
     const people = (faces: Float32Array[]) => (ready && roster.length ? matchPeople(faces, roster, similarity, thr) : [])
     return computeStats([
-      ...this.metas.map((m) => ({ owner: m.ownerId, date: m.date, faces: m.faces.length, people: people(m.faces) })),
-      ...this.library.map((l) => ({ owner: 'library', date: l.a.date, faces: l.a.faces.length, people: people(l.a.faces) })),
+      ...this.metas.map((m) => ({ owner: m.ownerId, date: m.date, faces: m.faces.length, hasLocation: !!m.gps, people: people(m.faces) })),
+      ...this.library.map((l) => ({ owner: 'library', date: l.a.date, faces: l.a.faces.length, hasLocation: !!l.a.gps, people: people(l.a.faces) })),
     ])
   }
 
