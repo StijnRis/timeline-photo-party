@@ -8,7 +8,7 @@ function cand(monthIdx: number, o: Partial<Candidate> = {}): Candidate {
   return {
     id: `c${n}`,
     date: 1_500_000_000_000 + monthIdx * MONTH + n * 100_000,
-    hash: n.toString(16).padStart(4, '0') + '0123456789ab'.slice(0, 12).split('').reverse().join('') ,
+    hash: n.toString(16).padStart(4, '0') + '0123456789ab'.slice(0, 12).split('').reverse().join(''),
     sharp: 100,
     w: 1920,
     h: 1080,
@@ -18,7 +18,7 @@ function cand(monthIdx: number, o: Partial<Candidate> = {}): Candidate {
 }
 // distinct hashes so nothing is flagged as duplicate
 function distinct(i: number): string {
-  return (BigInt('0x9e3779b97f4a7c15') * BigInt(i + 1) & BigInt('0xffffffffffffffff')).toString(16).padStart(16, '0')
+  return ((BigInt('0x9e3779b97f4a7c15') * BigInt(i + 1)) & BigInt('0xffffffffffffffff')).toString(16).padStart(16, '0')
 }
 function make(monthIdx: number, o: Partial<Candidate> = {}) {
   const c = cand(monthIdx, o)
@@ -60,10 +60,7 @@ describe('selectPhotos', () => {
     expect(months.size).toBeGreaterThanOrEqual(8)
   })
   it('covers every known person', () => {
-    const items = [
-      ...Array.from({ length: 40 }, (_, i) => make(i % 10, { people: ['a'] })),
-      ...Array.from({ length: 5 }, (_, i) => make(i, { people: ['b'] })),
-    ]
+    const items = [...Array.from({ length: 40 }, (_, i) => make(i % 10, { people: ['a'] })), ...Array.from({ length: 5 }, (_, i) => make(i, { people: ['b'] }))]
     const out = selectPhotos(items, { count: 12, people: ['a', 'b'], minPerPerson: 3 })
     expect(out.filter((c) => c.people.includes('b')).length).toBeGreaterThanOrEqual(3)
     expect(out.filter((c) => c.people.includes('a')).length).toBeGreaterThanOrEqual(3)
@@ -78,7 +75,15 @@ describe('matchPeople', () => {
   it('matches by best similarity above threshold', () => {
     const me = new Float32Array([1, 0, 0])
     const you = new Float32Array([0, 1, 0])
-    const out = matchPeople([new Float32Array([0.9, 0.1, 0])], [{ id: 'me', embeddings: [me] }, { id: 'you', embeddings: [you] }], cosineSimilarity, 0.8)
+    const out = matchPeople(
+      [new Float32Array([0.9, 0.1, 0])],
+      [
+        { id: 'me', embeddings: [me] },
+        { id: 'you', embeddings: [you] },
+      ],
+      cosineSimilarity,
+      0.8,
+    )
     expect(out).toEqual(['me'])
   })
 })

@@ -313,7 +313,11 @@ describe('pause', () => {
   it('a photo that finishes loading while paused starts its timer on resume', async () => {
     let done!: () => void
     const slow = new Promise<Blob>((r) => (done = () => r(new Blob())))
-    const e = setup(2, many(20).map((p) => ({ ...p, load: () => slow })), { turnSeconds: 10, challengeSeconds: 0 })
+    const e = setup(
+      2,
+      many(20).map((p) => ({ ...p, load: () => slow })),
+      { turnSeconds: 10, challengeSeconds: 0 },
+    )
     e.start()
     await settle()
     e.pause()
@@ -397,7 +401,8 @@ describe('stress: whole games with many players and photos', () => {
 
 describe('versus mode', () => {
   const at = (lat: number, lon: number) => ({ lat, lon })
-  const geo = (n: number, at0 = at(48.85, 2.35)) => Array.from({ length: n }, (_, i) => photo(`g${i}`, D(2015 + (i % 9), 1 + (i % 12), 1 + (i % 27)), { gps: at0 }))
+  const geo = (n: number, at0 = at(48.85, 2.35)) =>
+    Array.from({ length: n }, (_, i) => photo(`g${i}`, D(2015 + (i % 9), 1 + (i % 12), 1 + (i % 27)), { gps: at0 }))
 
   it('no starting cards, closest pin wins the card', async () => {
     const e = setup(3, geo(20), { gameMode: 'versus' })
@@ -451,7 +456,11 @@ describe('map mode (cards on your own map)', () => {
   }
 
   it('anchors carry a location and no timeline is needed', async () => {
-    const e = setup(2, Array.from({ length: 10 }, (_, i) => photo(`m${i}`, D(2015 + i), { gps: AMS })), { gameMode: 'map' })
+    const e = setup(
+      2,
+      Array.from({ length: 10 }, (_, i) => photo(`m${i}`, D(2015 + i), { gps: AMS })),
+      { gameMode: 'map' },
+    )
     await begin(e)
     expect(e.players.every((p) => p.cards.length === 1 && !!p.cards[0].gps)).toBe(true)
   })

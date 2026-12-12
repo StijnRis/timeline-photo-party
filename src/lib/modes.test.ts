@@ -4,7 +4,16 @@ import type { TurnInput } from './modes'
 import type { CardPub } from './types'
 
 const card = (id: string, date: number, gps?: { lat: number; lon: number }): CardPub => ({ id, date, hasTime: false, gps: gps ?? null })
-const input = (over: Partial<TurnInput>): TurnInput => ({ activeCards: [], activeId: 'a', photo: { date: 0 }, slot: null, pin: null, challenges: [], guesses: new Map(), ...over })
+const input = (over: Partial<TurnInput>): TurnInput => ({
+  activeCards: [],
+  activeId: 'a',
+  photo: { date: 0 },
+  slot: null,
+  pin: null,
+  challenges: [],
+  guesses: new Map(),
+  ...over,
+})
 
 describe('mode rules', () => {
   it('describes each mode', () => {
@@ -22,7 +31,15 @@ describe('mode rules', () => {
     })
     it('lets the first correct challenger steal a miss', () => {
       const r = modeRules('timeline').resolve(
-        input({ activeCards: cards, photo: { date: 150 }, slot: 0, challenges: [{ id: 'b', slot: 2 }, { id: 'c', slot: 1 }] }),
+        input({
+          activeCards: cards,
+          photo: { date: 150 },
+          slot: 0,
+          challenges: [
+            { id: 'b', slot: 2 },
+            { id: 'c', slot: 1 },
+          ],
+        }),
       )
       expect(r).toMatchObject({ correct: false, awardedTo: 'c', stolen: true })
       expect(r.challengerResults.map((c) => c.correct)).toEqual([false, true])
@@ -42,15 +59,36 @@ describe('mode rules', () => {
       expect(r.map?.nearestCardKm).toBeGreaterThan(1000)
     })
     it('lets the closest successful challenger steal', () => {
-      const guesses = new Map([['b', { lat: 52.5, lon: 5 }], ['c', near]])
+      const guesses = new Map([
+        ['b', { lat: 52.5, lon: 5 }],
+        ['c', near],
+      ])
       const r = modeRules('map').resolve(
-        input({ activeCards: [card('x', 0, near)], photo: { date: 0, gps: truth }, pin: far, challenges: [{ id: 'b', slot: -1 }, { id: 'c', slot: -1 }], guesses }),
+        input({
+          activeCards: [card('x', 0, near)],
+          photo: { date: 0, gps: truth },
+          pin: far,
+          challenges: [
+            { id: 'b', slot: -1 },
+            { id: 'c', slot: -1 },
+          ],
+          guesses,
+        }),
       )
       expect(r.correct).toBe(false)
       // 'near' is exactly as close as the existing card, so it does not beat it; the farther pin does not either
       expect(r.awardedTo).toBeNull()
       const r2 = modeRules('map').resolve(
-        input({ activeCards: [card('x', 0, far)], photo: { date: 0, gps: truth }, pin: far, challenges: [{ id: 'b', slot: -1 }, { id: 'c', slot: -1 }], guesses }),
+        input({
+          activeCards: [card('x', 0, far)],
+          photo: { date: 0, gps: truth },
+          pin: far,
+          challenges: [
+            { id: 'b', slot: -1 },
+            { id: 'c', slot: -1 },
+          ],
+          guesses,
+        }),
       )
       expect(r2).toMatchObject({ awardedTo: 'c', stolen: true })
     })
@@ -62,7 +100,11 @@ describe('mode rules', () => {
   describe('versus', () => {
     it('gives the card to the closest pin and lists every guess closest first', () => {
       const truth = { lat: 0, lon: 0 }
-      const guesses = new Map([['a', { lat: 20, lon: 0 }], ['b', { lat: 1, lon: 0 }], ['c', { lat: 5, lon: 0 }]])
+      const guesses = new Map([
+        ['a', { lat: 20, lon: 0 }],
+        ['b', { lat: 1, lon: 0 }],
+        ['c', { lat: 5, lon: 0 }],
+      ])
       const r = modeRules('versus').resolve(input({ photo: { date: 0, gps: truth }, guesses }))
       expect(r.awardedTo).toBe('b')
       expect(r.map?.guesses.map((g) => g.id)).toEqual(['b', 'c', 'a'])

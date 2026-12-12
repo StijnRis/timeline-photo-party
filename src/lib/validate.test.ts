@@ -9,7 +9,19 @@ describe('isValidClientMsg', () => {
     expect(isValidClientMsg(hello)).toBe(true)
     expect(isValidClientMsg({ t: 'faces', embeddings: [new ArrayBuffer(8)] })).toBe(true)
     expect(isValidClientMsg({ t: 'place', slot: 2 })).toBe(true)
-    const item = { id: 'a', date: 1, hasTime: true, dateSource: 'exif', gps: null, hash: 'ff00ff00ff00ff00', sharp: 3, w: 10, h: 10, faces: [], thumb: new ArrayBuffer(100) }
+    const item = {
+      id: 'a',
+      date: 1,
+      hasTime: true,
+      dateSource: 'exif',
+      gps: null,
+      hash: 'ff00ff00ff00ff00',
+      sharp: 3,
+      w: 10,
+      h: 10,
+      faces: [],
+      thumb: new ArrayBuffer(100),
+    }
     expect(isValidClientMsg({ t: 'meta', items: [item] })).toBe(true)
     expect(isValidClientMsg({ t: 'photo-data', id: 'a', data: new Uint8Array(10) })).toBe(true)
     expect(isValidClientMsg({ t: 'photo-missing', id: 'a' })).toBe(true)
@@ -59,7 +71,19 @@ describe('isValidHostMsg', () => {
   })
 
   it('rejects unknown, malformed and prototype-key messages', () => {
-    for (const m of [null, 'x', [], {}, { t: 'nope' }, { t: 'toString' }, { t: '__proto__' }, { t: 'snap' }, { t: 'snap', snap: { phase: 1 } }, { t: 'want', id: 5 }, { t: 'welcome', role: 'admin' }])
+    for (const m of [
+      null,
+      'x',
+      [],
+      {},
+      { t: 'nope' },
+      { t: 'toString' },
+      { t: '__proto__' },
+      { t: 'snap' },
+      { t: 'snap', snap: { phase: 1 } },
+      { t: 'want', id: 5 },
+      { t: 'welcome', role: 'admin' },
+    ])
       expect(isValidHostMsg(m)).toBe(false)
     expect(isValidClientMsg({ t: 'constructor' })).toBe(false)
   })

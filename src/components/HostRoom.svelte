@@ -10,7 +10,15 @@
   let failed = $state('')
 
   onMount(() => {
-    game.open().catch((e) => (failed = e?.type === 'unavailable-id' ? 'This room code is already in use, reload to get a new one.' : `Could not reach the signalling server (${e?.type ?? e}).`))
+    game
+      .open()
+      .catch(
+        (e) =>
+          (failed =
+            e?.type === 'unavailable-id'
+              ? 'This room code is already in use, reload to get a new one.'
+              : `Could not reach the signalling server (${e?.type ?? e}).`),
+      )
     const warn = (e: BeforeUnloadEvent) => {
       if ($ui.snap.phase !== 'lobby' || $ui.snap.players.length) e.preventDefault()
     }

@@ -94,7 +94,8 @@ export async function readDate(file: File): Promise<{ date: number; hasTime: boo
 export async function readGps(file: Blob): Promise<{ lat: number; lon: number } | null> {
   try {
     const g = await exifr.gps(file)
-    if (g && Number.isFinite(g.latitude) && Number.isFinite(g.longitude) && !(g.latitude === 0 && g.longitude === 0)) return { lat: g.latitude, lon: g.longitude }
+    if (g && Number.isFinite(g.latitude) && Number.isFinite(g.longitude) && !(g.latitude === 0 && g.longitude === 0))
+      return { lat: g.latitude, lon: g.longitude }
   } catch {
     /* no gps */
   }

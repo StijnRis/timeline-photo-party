@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./faces', () => ({ loadHuman: async () => null, similarity: () => 0, detectFaces: async () => [], averageEmbedding: () => null, facesAvailable: () => false }))
+vi.mock('./faces', () => ({
+  loadHuman: async () => null,
+  similarity: () => 0,
+  detectFaces: async () => [],
+  averageEmbedding: () => null,
+  facesAvailable: () => false,
+}))
 
 // in-memory stand-in for IndexedDB so the real save/restore code path runs
 const store = vi.hoisted(() => new Map<string, unknown>())
@@ -30,7 +36,11 @@ beforeEach(() => {
 
 describe('engine save and restore', () => {
   function playing() {
-    const e = new Engine('ROOM01', () => 0.3, () => Date.now())
+    const e = new Engine(
+      'ROOM01',
+      () => 0.3,
+      () => Date.now(),
+    )
     e.settings = { ...DEFAULT_SETTINGS, startingCards: 1, cardsToWin: 4 }
     e.addPlayer({ id: 'a', name: 'Ann', role: 'player', token: 'ta', avatar: null })
     e.addPlayer({ id: 'b', name: 'Bob', role: 'player', token: 'tb', avatar: null })

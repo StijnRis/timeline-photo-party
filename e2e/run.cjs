@@ -175,174 +175,191 @@ async function main() {
   await write(path.join(tmp, 'library'), 'lib-', libSpecs, seeded(777), 0)
   const faceInLib = libSpecs.filter((s) => s.kind === 'face').length
   // selfies for Anna: three variations of the portrait. Others: no face at all
-  await write(path.join(tmp, 'selfies-anna'), 'selfie-', [1, 2, 3].map((seed) => ({ seed, kind: 'selfie' })), seeded(1))
-  await write(path.join(tmp, 'selfies-none'), 'noface-', [1, 2, 3].map((seed) => ({ seed: seed + 50, kind: 'plain' })), seeded(2))
+  await write(
+    path.join(tmp, 'selfies-anna'),
+    'selfie-',
+    [1, 2, 3].map((seed) => ({ seed, kind: 'selfie' })),
+    seeded(1),
+  )
+  await write(
+    path.join(tmp, 'selfies-none'),
+    'noface-',
+    [1, 2, 3].map((seed) => ({ seed: seed + 50, kind: 'plain' })),
+    seeded(2),
+  )
   await gen.ctx.close()
   const files = (d) => fs.readdirSync(path.join(tmp, d)).map((f) => path.join(tmp, d, f))
   console.log('files generated')
 
   if (!ONLY_SOLO) {
-  // ---- host ------------------------------------------------------------------------------------
-  const host = await mk('host', { width: 1500, height: 1000 })
-  await host.page.goto(`${BASE}#/host`)
-  await host.page.waitForSelector('text=Room open', { timeout: 30000 })
-  const code = (await host.page.locator('.code').first().textContent()).trim()
-  console.log('room', code)
-  check(/^[A-Z2-9]{6}$/.test(code), 'room code is 6 unambiguous characters')
+    // ---- host ------------------------------------------------------------------------------------
+    const host = await mk('host', { width: 1500, height: 1000 })
+    await host.page.goto(`${BASE}#/host`)
+    await host.page.waitForSelector('text=Room open', { timeout: 30000 })
+    const code = (await host.page.locator('.code').first().textContent()).trim()
+    console.log('room', code)
+    check(/^[A-Z2-9]{6}$/.test(code), 'room code is 6 unambiguous characters')
 
-  // ---- phones: join with 3 selfies --------------------------------------------------------------
-  const phones = []
-  for (const [pi, n] of names.entries()) {
-    const ph = await mk(n, { width: 390, height: 844 })
-    await ph.page.goto(`${BASE}#/join/${code}`)
-    await ph.page.waitForSelector('#nm', { timeout: 40000 })
-    await ph.page.fill('#nm', n)
-    const joinBtn = ph.page.locator('button.pink.big')
-    check(await joinBtn.isDisabled(), `${n}: cannot join before taking 3 selfies`)
-    const selfies = files(pi === 0 ? 'selfies-anna' : 'selfies-none')
-    const inputs = ph.page.locator('label.selfie input[type=file]')
-    for (let i = 0; i < 3; i++) {
-      await inputs.nth(i).setInputFiles(selfies[i])
-      await ph.page.waitForFunction((i) => document.querySelectorAll('label.selfie')[i]?.querySelector('img'), i, { timeout: 120000 })
-    }
-    if (pi === 0) {
-      check((await ph.page.locator('label.selfie.ok').count()) === 3, 'Anna: all 3 selfies recognised as faces')
-    } else {
-      await ph.page.click('text=Continue without face recognition')
-    }
-    await ph.page.waitForFunction(() => !document.querySelector('button.pink.big')?.disabled, null, { timeout: 5000 })
-    await ph.page.click('button.pink.big')
-    phones.push(ph)
-  }
-  // spectator
-  const eve = await mk('Eve', { width: 390, height: 844 })
-  await eve.page.goto(`${BASE}#/join/${code}`)
-  await eve.page.fill('#nm', 'Eve')
-  await eve.page.check('input[value=audience]')
-  await eve.page.click('button.pink.big')
-
-  await host.page.waitForSelector('text=Join requests')
-  for (let i = 0; i < 5; i++) {
-    await host.page.click('button:has-text("Let in")')
-    await sleep(250)
-  }
-  await eve.page.waitForSelector('text=You’re in', { timeout: 20000 })
-  console.log('everyone is in')
-
-  // ---- photos: every phone adds its photos, no cap -----------------------------------------------------
-  await Promise.all(
-    phones.map(async (ph, pi) => {
-      await ph.page.waitForSelector('text=Your photos', { timeout: 20000 })
-      await ph.page.setInputFiles('input[type=file][multiple]', files(names[pi]))
-      await ph.page.waitForFunction((n) => /Analysed \d+\/\d+/.test(document.body.innerText) && !/Analysing/.test(document.body.innerText), null, { timeout: 600000 })
-    }),
-  )
-  console.log('phones analysed')
-  await host.page.setInputFiles('input[webkitdirectory]', path.join(tmp, 'library'))
-  await host.page.waitForSelector('text=Folder indexed', { timeout: 900000 })
-  await sleep(1500)
-  await host.page.screenshot({ path: path.join(OUT, '1-lobby.png'), fullPage: true })
-  const lobbyText = await host.page.innerText('body')
-  check(!/USB/.test(lobbyText), 'no "USB stick" wording in the UI')
-  const mTotal = lobbyText.match(/(\d+)\s*photos shared/)
-  const total = Number(mTotal?.[1] ?? 0)
-  const datedPerPhone = PHOTOS - Math.floor(PHOTOS / 9)
-  check(total >= datedPerPhone * 4 + LIB * 0.9, `stats count all shared photos (${total})`)
-  const annaRow = await host.page.locator('tr', { hasText: 'Anna' }).innerText()
-  const annaAppears = Number(annaRow.split('\t').pop())
-  check(annaAppears >= 3, `Anna appears in ${annaAppears} photos according to face matching (folder has ${faceInLib} portrait photos)`)
-
-  // ---- settings: rules ------------------------------------------------------------------------------------
-  await host.page.fill('#win', '4')
-  await host.page.fill('#ts', '60')
-  await host.page.dispatchEvent('#win', 'change')
-  await host.page.dispatchEvent('#ts', 'change')
-  await host.page.fill('#ld', '60')
-  await host.page.dispatchEvent('#ld', 'change')
-  await host.page.click('button:has-text("Start the game")')
-  await host.page.waitForSelector('text=where does this go', { timeout: 60000 })
-  console.log('game started')
-  await sleep(2500)
-  await host.page.screenshot({ path: path.join(OUT, '2-turn.png') })
-
-  // ---- pause ----------------------------------------------------------------------------------------------------
-  await host.page.click('button[title^="Pause"]')
-  await host.page.waitForSelector('text=Paused')
-  const activeName = (await host.page.locator('h2').first().innerText()).split(',')[0]
-  const activePhone = phones.find((p) => p.name === activeName)
-  await sleep(300)
-  check(await activePhone.page.locator('text=Game paused').count() > 0, 'phones show the pause banner')
-  const timerA = await activePhone.page.locator('.timer b').first().innerText()
-  await sleep(3000)
-  const timerB = await activePhone.page.locator('.timer b').first().innerText()
-  check(timerA === timerB, `timer is frozen while paused (${timerA} → ${timerB})`)
-  await host.page.screenshot({ path: path.join(OUT, '3-paused.png') })
-  await host.page.click('.pause button:has-text("Resume")')
-  await host.page.waitForSelector('.pause', { state: 'detached' })
-
-  // ---- play to the end, one phone reloads mid-game -------------------------------------------------------------------
-  let reloaded = false
-  let turns = 0
-  let challenges = 0
-  let shown = 0
-  let lost = 0
-  while (turns++ < 400) {
-    const txt = await host.page.locator('body').innerText()
-    if (/ wins?!/.test(txt)) break
-    if (await host.page.locator('.photo img').count()) shown++
-    for (const ph of phones) {
-      const lock = ph.page.locator('button:has-text("Lock in 🔒")')
-      if (await lock.count()) {
-        const slots = ph.page.locator('.slot:not([disabled])')
-        const n = await slots.count()
-        if (n) {
-          await slots.nth(Math.floor(Math.random() * n)).click()
-          await lock.click({ timeout: 2000 }).catch(() => {})
-        }
+    // ---- phones: join with 3 selfies --------------------------------------------------------------
+    const phones = []
+    for (const [pi, n] of names.entries()) {
+      const ph = await mk(n, { width: 390, height: 844 })
+      await ph.page.goto(`${BASE}#/join/${code}`)
+      await ph.page.waitForSelector('#nm', { timeout: 40000 })
+      await ph.page.fill('#nm', n)
+      const joinBtn = ph.page.locator('button.pink.big')
+      check(await joinBtn.isDisabled(), `${n}: cannot join before taking 3 selfies`)
+      const selfies = files(pi === 0 ? 'selfies-anna' : 'selfies-none')
+      const inputs = ph.page.locator('label.selfie input[type=file]')
+      for (let i = 0; i < 3; i++) {
+        await inputs.nth(i).setInputFiles(selfies[i])
+        await ph.page.waitForFunction((i) => document.querySelectorAll('label.selfie')[i]?.querySelector('img'), i, { timeout: 120000 })
       }
-      const ch = ph.page.locator('button:has-text("Challenge!")')
-      if ((await ch.count()) && challenges < 6) {
-        const slots = ph.page.locator('.slot:not([disabled])')
-        const n = await slots.count()
-        if (n) {
-          await slots.nth(Math.floor(Math.random() * n)).click()
-          if (await ch.isEnabled()) {
-            await ch.click({ timeout: 2000 }).catch(() => {})
-            challenges++
+      if (pi === 0) {
+        check((await ph.page.locator('label.selfie.ok').count()) === 3, 'Anna: all 3 selfies recognised as faces')
+      } else {
+        await ph.page.click('text=Continue without face recognition')
+      }
+      await ph.page.waitForFunction(() => !document.querySelector('button.pink.big')?.disabled, null, { timeout: 5000 })
+      await ph.page.click('button.pink.big')
+      phones.push(ph)
+    }
+    // spectator
+    const eve = await mk('Eve', { width: 390, height: 844 })
+    await eve.page.goto(`${BASE}#/join/${code}`)
+    await eve.page.fill('#nm', 'Eve')
+    await eve.page.check('input[value=audience]')
+    await eve.page.click('button.pink.big')
+
+    await host.page.waitForSelector('text=Join requests')
+    for (let i = 0; i < 5; i++) {
+      await host.page.click('button:has-text("Let in")')
+      await sleep(250)
+    }
+    await eve.page.waitForSelector('text=You’re in', { timeout: 20000 })
+    console.log('everyone is in')
+
+    // ---- photos: every phone adds its photos, no cap -----------------------------------------------------
+    await Promise.all(
+      phones.map(async (ph, pi) => {
+        await ph.page.waitForSelector('text=Your photos', { timeout: 20000 })
+        await ph.page.setInputFiles('input[type=file][multiple]', files(names[pi]))
+        await ph.page.waitForFunction((n) => /Analysed \d+\/\d+/.test(document.body.innerText) && !/Analysing/.test(document.body.innerText), null, {
+          timeout: 600000,
+        })
+      }),
+    )
+    console.log('phones analysed')
+    await host.page.setInputFiles('input[webkitdirectory]', path.join(tmp, 'library'))
+    await host.page.waitForSelector('text=Folder indexed', { timeout: 900000 })
+    await sleep(1500)
+    await host.page.screenshot({ path: path.join(OUT, '1-lobby.png'), fullPage: true })
+    const lobbyText = await host.page.innerText('body')
+    check(!/USB/.test(lobbyText), 'no "USB stick" wording in the UI')
+    const mTotal = lobbyText.match(/(\d+)\s*photos shared/)
+    const total = Number(mTotal?.[1] ?? 0)
+    const datedPerPhone = PHOTOS - Math.floor(PHOTOS / 9)
+    check(total >= datedPerPhone * 4 + LIB * 0.9, `stats count all shared photos (${total})`)
+    const annaRow = await host.page.locator('tr', { hasText: 'Anna' }).innerText()
+    const annaAppears = Number(annaRow.split('\t').pop())
+    check(annaAppears >= 3, `Anna appears in ${annaAppears} photos according to face matching (folder has ${faceInLib} portrait photos)`)
+
+    // ---- settings: rules ------------------------------------------------------------------------------------
+    await host.page.fill('#win', '4')
+    await host.page.fill('#ts', '60')
+    await host.page.dispatchEvent('#win', 'change')
+    await host.page.dispatchEvent('#ts', 'change')
+    await host.page.fill('#ld', '60')
+    await host.page.dispatchEvent('#ld', 'change')
+    await host.page.click('button:has-text("Start the game")')
+    await host.page.waitForSelector('text=where does this go', { timeout: 60000 })
+    console.log('game started')
+    await sleep(2500)
+    await host.page.screenshot({ path: path.join(OUT, '2-turn.png') })
+
+    // ---- pause ----------------------------------------------------------------------------------------------------
+    await host.page.click('button[title^="Pause"]')
+    await host.page.waitForSelector('text=Paused')
+    const activeName = (await host.page.locator('h2').first().innerText()).split(',')[0]
+    const activePhone = phones.find((p) => p.name === activeName)
+    await sleep(300)
+    check((await activePhone.page.locator('text=Game paused').count()) > 0, 'phones show the pause banner')
+    const timerA = await activePhone.page.locator('.timer b').first().innerText()
+    await sleep(3000)
+    const timerB = await activePhone.page.locator('.timer b').first().innerText()
+    check(timerA === timerB, `timer is frozen while paused (${timerA} → ${timerB})`)
+    await host.page.screenshot({ path: path.join(OUT, '3-paused.png') })
+    await host.page.click('.pause button:has-text("Resume")')
+    await host.page.waitForSelector('.pause', { state: 'detached' })
+
+    // ---- play to the end, one phone reloads mid-game -------------------------------------------------------------------
+    let reloaded = false
+    let turns = 0
+    let challenges = 0
+    let shown = 0
+    let lost = 0
+    while (turns++ < 400) {
+      const txt = await host.page.locator('body').innerText()
+      if (/ wins?!/.test(txt)) break
+      if (await host.page.locator('.photo img').count()) shown++
+      for (const ph of phones) {
+        const lock = ph.page.locator('button:has-text("Lock in 🔒")')
+        if (await lock.count()) {
+          const slots = ph.page.locator('.slot:not([disabled])')
+          const n = await slots.count()
+          if (n) {
+            await slots.nth(Math.floor(Math.random() * n)).click()
+            await lock.click({ timeout: 2000 }).catch(() => {})
+          }
+        }
+        const ch = ph.page.locator('button:has-text("Challenge!")')
+        if ((await ch.count()) && challenges < 6) {
+          const slots = ph.page.locator('.slot:not([disabled])')
+          const n = await slots.count()
+          if (n) {
+            await slots.nth(Math.floor(Math.random() * n)).click()
+            if (await ch.isEnabled()) {
+              await ch.click({ timeout: 2000 }).catch(() => {})
+              challenges++
+            }
           }
         }
       }
-    }
-    // a photo that cannot be fetched is a failure of the system under test: record it and carry on
-    if (await host.page.locator('button:has-text("Use another photo")').count()) {
-      const why = await host.page.locator('.err-box').innerText().catch(() => '?')
-      // a phone whose page was reloaded has lost its File objects: that must be explained, not hang
-      if (reloaded && /no longer has|reloaded/i.test(why)) { lost++; console.log('  (expected after reload) ' + why.replace(/\n+/g, ' | ')) }
-      else check(false, `photo could not be fetched: ${why.replace(/\n+/g, ' | ')}`)
-      await host.page.click('button:has-text("Use another photo")').catch(() => {})
-    }
-    if (await host.page.locator('button:has-text("Reveal now")').count()) await host.page.click('button:has-text("Reveal now")').catch(() => {})
-    if (turns === 3) await host.page.screenshot({ path: path.join(OUT, '4-reveal.png') }).catch(() => {})
-    if (await host.page.locator('button:has-text("Next")').count()) {
-      if (!reloaded) {
-        reloaded = true
-        const dan = phones[3]
-        await dan.page.reload()
-        await dan.page.waitForSelector('text=Dan', { timeout: 30000 })
-        check(true, 'Dan reloaded the page and got their seat back')
+      // a photo that cannot be fetched is a failure of the system under test: record it and carry on
+      if (await host.page.locator('button:has-text("Use another photo")').count()) {
+        const why = await host.page
+          .locator('.err-box')
+          .innerText()
+          .catch(() => '?')
+        // a phone whose page was reloaded has lost its File objects: that must be explained, not hang
+        if (reloaded && /no longer has|reloaded/i.test(why)) {
+          lost++
+          console.log('  (expected after reload) ' + why.replace(/\n+/g, ' | '))
+        } else check(false, `photo could not be fetched: ${why.replace(/\n+/g, ' | ')}`)
+        await host.page.click('button:has-text("Use another photo")').catch(() => {})
       }
-      await host.page.click('button:has-text("Next")').catch(() => {})
+      if (await host.page.locator('button:has-text("Reveal now")').count()) await host.page.click('button:has-text("Reveal now")').catch(() => {})
+      if (turns === 3) await host.page.screenshot({ path: path.join(OUT, '4-reveal.png') }).catch(() => {})
+      if (await host.page.locator('button:has-text("Next")').count()) {
+        if (!reloaded) {
+          reloaded = true
+          const dan = phones[3]
+          await dan.page.reload()
+          await dan.page.waitForSelector('text=Dan', { timeout: 30000 })
+          check(true, 'Dan reloaded the page and got their seat back')
+        }
+        await host.page.click('button:has-text("Next")').catch(() => {})
+      }
+      await sleep(350)
     }
-    await sleep(350)
-  }
-  await host.page.screenshot({ path: path.join(OUT, '5-end.png') })
-  const endText = await host.page.innerText('body')
-  check(/ wins?!/.test(endText), 'game finished with a winner')
-  await host.page.click('text=Log')
-  const logText = await host.page.innerText('.log')
-  check(/Dan reconnected/.test(logText), 'event log shows the reconnect')
-  check(shown > 10, `photos were fetched from phones on demand and shown (${shown} polls with a photo, ${lost} lost after reload)`)
-  console.log('game turns:', turns)
+    await host.page.screenshot({ path: path.join(OUT, '5-end.png') })
+    const endText = await host.page.innerText('body')
+    check(/ wins?!/.test(endText), 'game finished with a winner')
+    await host.page.click('text=Log')
+    const logText = await host.page.innerText('.log')
+    check(/Dan reconnected/.test(logText), 'event log shows the reconnect')
+    check(shown > 10, `photos were fetched from phones on demand and shown (${shown} polls with a photo, ${lost} lost after reload)`)
+    console.log('game turns:', turns)
   }
 
   // ---- regression: solo player offline when the game starts -----------------------------------------------------------
@@ -380,8 +397,14 @@ async function main() {
   await host2.page.waitForSelector('text=where does this go', { timeout: 40000 })
   // the new page has no File objects (a reloaded tab loses them), so the host must explain it rather than spin
   await host2.page.waitForSelector('.photo img, .err-box', { timeout: 60000 })
-  const soloErr = await host2.page.locator('.err-box').innerText().catch(() => '')
-  check(!/Loading photo/.test(await host2.page.innerText('.photo').catch(() => '')) || !!soloErr, 'solo player came back: the turn started and the host shows a photo or the reason')
+  const soloErr = await host2.page
+    .locator('.err-box')
+    .innerText()
+    .catch(() => '')
+  check(
+    !/Loading photo/.test(await host2.page.innerText('.photo').catch(() => '')) || !!soloErr,
+    'solo player came back: the turn started and the host shows a photo or the reason',
+  )
   if (soloErr) console.log('  solo reason shown:', soloErr.replace(/\n+/g, ' | '))
   await host2.page.screenshot({ path: path.join(OUT, '6-solo.png') })
 

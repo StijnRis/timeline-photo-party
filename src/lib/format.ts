@@ -21,7 +21,9 @@ export function fmtTime(ms: number): string {
 export function randomId(len = 8): string {
   const a = new Uint8Array(len)
   crypto.getRandomValues(a)
-  return Array.from(a, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, len)
+  return Array.from(a, (b) => b.toString(36).padStart(2, '0'))
+    .join('')
+    .slice(0, len)
 }
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -32,5 +34,8 @@ export function randomRoomCode(len = 6): string {
 }
 
 export function normalizeCode(s: string): string {
-  return s.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/[01IO]/g, '')
+  return s
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .replace(/[01IO]/g, '')
 }

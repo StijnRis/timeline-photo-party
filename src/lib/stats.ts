@@ -39,7 +39,11 @@ function buildPeriods(dates: number[]): { unit: PeriodUnit; buckets: { label: st
   const unit = periodUnit(Math.min(...dates), Math.max(...dates))
   const key = (t: number) => {
     const d = new Date(t)
-    return unit === 'year' ? d.getFullYear() : unit === 'month' ? d.getFullYear() * 12 + d.getMonth() : Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / DAY)
+    return unit === 'year'
+      ? d.getFullYear()
+      : unit === 'month'
+        ? d.getFullYear() * 12 + d.getMonth()
+        : Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / DAY)
   }
   const counts = new Map<number, number>()
   for (const t of dates) counts.set(key(t), (counts.get(key(t)) ?? 0) + 1)
@@ -74,12 +78,15 @@ export function fmtSpan(min: number, max: number): string {
   const full = (d: Date) => `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`
   if (unit === 'year') return a.getFullYear() === b.getFullYear() ? String(a.getFullYear()) : `${a.getFullYear()} → ${b.getFullYear()}`
   if (unit === 'month') {
-    if (a.getFullYear() === b.getFullYear()) return a.getMonth() === b.getMonth() ? `${MON[a.getMonth()]} ${a.getFullYear()}` : `${MON[a.getMonth()]} → ${MON[b.getMonth()]} ${a.getFullYear()}`
+    if (a.getFullYear() === b.getFullYear())
+      return a.getMonth() === b.getMonth() ? `${MON[a.getMonth()]} ${a.getFullYear()}` : `${MON[a.getMonth()]} → ${MON[b.getMonth()]} ${a.getFullYear()}`
     return `${MON[a.getMonth()]} ${a.getFullYear()} → ${MON[b.getMonth()]} ${b.getFullYear()}`
   }
   if (a.toDateString() === b.toDateString()) return full(a)
   if (a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear()) return `${a.getDate()} → ${b.getDate()} ${MON[a.getMonth()]} ${a.getFullYear()}`
-  return a.getFullYear() === b.getFullYear() ? `${a.getDate()} ${MON[a.getMonth()]} → ${b.getDate()} ${MON[b.getMonth()]} ${a.getFullYear()}` : `${full(a)} → ${full(b)}`
+  return a.getFullYear() === b.getFullYear()
+    ? `${a.getDate()} ${MON[a.getMonth()]} → ${b.getDate()} ${MON[b.getMonth()]} ${a.getFullYear()}`
+    : `${full(a)} → ${full(b)}`
 }
 
 export function computeStats(items: StatInput[]): PhotoStats {
@@ -117,5 +124,18 @@ export function computeStats(items: StatInput[]): PhotoStats {
   const out: { year: number; count: number }[] = []
   if (years.length) for (let y = Math.min(...years); y <= Math.max(...years); y++) out.push({ year: y, count: byYear.get(y) ?? 0 })
   const per = buildPeriods(allDates)
-  return { byPeriod: per.buckets, periodUnit: per.unit, total: items.length, dated, undated: items.length - dated, withFaces, withLocation, minDate, maxDate, byYear: out, bySource, appearances }
+  return {
+    byPeriod: per.buckets,
+    periodUnit: per.unit,
+    total: items.length,
+    dated,
+    undated: items.length - dated,
+    withFaces,
+    withLocation,
+    minDate,
+    maxDate,
+    byYear: out,
+    bySource,
+    appearances,
+  }
 }

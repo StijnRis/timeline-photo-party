@@ -34,6 +34,7 @@ export interface PhoneState {
 export class PhoneLibrary {
   /** location is only sent when the game mode needs it (map modes) */
   needGps = false
+  private gpsById = new Map<string, MetaItem['gps']>()
   state: Writable<PhoneState>
   private files = new Map<string, File>()
   private metas = new Map<string, MetaItem>()
@@ -44,7 +45,20 @@ export class PhoneLibrary {
   private cur: PhoneState
 
   constructor() {
-    this.cur = { analysing: false, done: 0, total: 0, stored: 0, acked: 0, withFaces: 0, skipped: 0, faces: null, startedAt: 0, undated: [], served: 0, note: '' }
+    this.cur = {
+      analysing: false,
+      done: 0,
+      total: 0,
+      stored: 0,
+      acked: 0,
+      withFaces: 0,
+      skipped: 0,
+      faces: null,
+      startedAt: 0,
+      undated: [],
+      served: 0,
+      note: '',
+    }
     this.state = writable(this.cur)
   }
 
@@ -70,7 +84,13 @@ export class PhoneLibrary {
   async addFiles(files: File[], game: ClientGame) {
     this.stop = false
     const fresh = files.filter((f) => !this.files.has(photoId(f)))
-    this.set({ analysing: true, done: 0, total: fresh.length, startedAt: Date.now(), note: fresh.length < files.length ? `${files.length - fresh.length} already added` : '' })
+    this.set({
+      analysing: true,
+      done: 0,
+      total: fresh.length,
+      startedAt: Date.now(),
+      note: fresh.length < files.length ? `${files.length - fresh.length} already added` : '',
+    })
     try {
       this.wake = await (navigator as any).wakeLock?.request('screen')
     } catch {
@@ -115,6 +135,7 @@ export class PhoneLibrary {
 
   private async buildMeta(id: string, file: File, a: Analysis, date: number, hasTime: boolean, dateSource: MetaItem['dateSource']): Promise<MetaItem> {
     const thumb = await (await resizeToJpeg(file, 256, 0.6)).arrayBuffer()
+    this.gpsById.set(id, a.gps ?? null)
     return {
       id,
       date,
@@ -128,6 +149,25 @@ export class PhoneLibrary {
       faces: a.faces.map((f) => f.buffer.slice(0) as ArrayBuffer),
       thumb,
     }
+  }
+
+  /**
+   * The host may switch to a map mode after photos were already shared without a location.
+   * Then the locations are sent afterwards (the host fills them in), and only then.
+   */
+  setNeedGps(on: boolean, game: ClientGame) {
+    if (on === this.needGps) return
+    this.needGps = on
+    if (!on) return
+    const updates: MetaItem[] = []
+    for (const m of this.metas.values()) {
+      const gps = this.gpsById.get(m.id)
+      if (gps && !m.gps) {
+        m.gps = gps
+        updates.push(m)
+      }
+    }
+    for (let i = 0; i < updates.length; i += 8) game.send({ t: 'meta', items: updates.slice(i, i + 8) })
   }
 
   /** the user typed an approximate month for a photo without EXIF date */

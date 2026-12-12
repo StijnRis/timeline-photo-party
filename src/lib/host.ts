@@ -82,7 +82,10 @@ export class HostGame {
   private playerByConn = new Map<string, string>()
   private metas: MetaPhoto[] = []
   private fetches = new Map<string, Promise<Blob>>()
-  private waiters = new Map<string, { resolve: (b: Blob) => void; reject: (e: Error) => void; ownerId: string; clientId: string; timer: ReturnType<typeof setTimeout> }>()
+  private waiters = new Map<
+    string,
+    { resolve: (b: Blob) => void; reject: (e: Error) => void; ownerId: string; clientId: string; timer: ReturnType<typeof setTimeout> }
+  >()
   private badPasswords: number[] = []
   private stale = new Set<string>()
   private liveness: ReturnType<typeof setInterval> | null = null
@@ -137,15 +140,18 @@ export class HostGame {
     game.metas = await loadMetas(saved.metaIds)
     const byId = new Map(game.metas.map((m) => [m.id, m]))
     // who is in which photo is not stored: match again against the saved selfies
-    const roster = saved.engine.players.filter((p) => p.role === 'player' && p.embeddings.length).map((p) => ({ id: p.id, embeddings: p.embeddings.map((b) => new Float32Array(b)) }))
+    const roster = saved.engine.players
+      .filter((p) => p.role === 'player' && p.embeddings.length)
+      .map((p) => ({ id: p.id, embeddings: p.embeddings.map((b) => new Float32Array(b)) }))
     const human = roster.length ? await game.ensureFaces() : null
     const people = (faces: Float32Array[]) => (human ? matchPeople(faces, roster, similarity, saved.engine.settings.faceThreshold) : [])
     const thumbs = new Map<string, Blob>()
     const wanted = [...saved.engine.deck, ...saved.engine.players.flatMap((p) => p.cards.map((c) => c.id))]
-    for (const id of wanted) if (id.startsWith('lib-')) {
-      const t = await loadThumb(id)
-      if (t) thumbs.set(id, t)
-    }
+    for (const id of wanted)
+      if (id.startsWith('lib-')) {
+        const t = await loadThumb(id)
+        if (t) thumbs.set(id, t)
+      }
     const cardMeta = new Map(saved.engine.players.flatMap((p) => p.cards.map((c) => [c.id, c] as const)))
     let lost = 0
     game.engine.restore(saved.engine, (id) => {
@@ -155,7 +161,17 @@ export class HostGame {
       const c = cardMeta.get(id)
       if (t && c) {
         game.savedThumbs.add(id)
-        return { id, date: c.date, hasTime: c.hasTime, gps: c.gps ?? null, ownerId: null, faces: [], people: [], load: () => Promise.resolve(t), thumb: () => Promise.resolve(t) }
+        return {
+          id,
+          date: c.date,
+          hasTime: c.hasTime,
+          gps: c.gps ?? null,
+          ownerId: null,
+          faces: [],
+          people: [],
+          load: () => Promise.resolve(t),
+          thumb: () => Promise.resolve(t),
+        }
       }
       if (saved.engine.deck.includes(id)) lost++
       return null
@@ -176,7 +192,8 @@ export class HostGame {
       this.patch({ net, netDetail: d ?? '' })
       if (net === 'error' && this.resumed && d === 'unavailable-id') return // retried below
       if (net === 'error') this.log('error', `Signalling server problem: ${d}`)
-      else if (net === 'connecting' && get(this.ui).net === 'ready') this.log('warn', 'Lost the signalling server, reconnecting (existing players stay connected)')
+      else if (net === 'connecting' && get(this.ui).net === 'ready')
+        this.log('warn', 'Lost the signalling server, reconnecting (existing players stay connected)')
     }
     this.net.onMessage = (c, m) => this.onMessage(c, m)
     this.net.onClose = (c) => {
@@ -311,7 +328,10 @@ export class HostGame {
         if (c.id.startsWith('lib-') && !this.savedThumbs.has(c.id)) {
           this.savedThumbs.add(c.id)
           const photo = e.history.get(c.id)
-          void photo?.thumb?.().then((b) => saveThumb(c.id, b), () => this.savedThumbs.delete(c.id))
+          void photo?.thumb?.().then(
+            (b) => saveThumb(c.id, b),
+            () => this.savedThumbs.delete(c.id),
+          )
         }
     await saveSession({ v: 1, at: Date.now(), code: this.code, identity: this.identity.pair, engine: e.serialize(), metaIds: this.metas.map((m) => m.id) })
   }
@@ -391,7 +411,10 @@ export class HostGame {
     const e = this.engine
     switch (msg.t) {
       case 'faces':
-        player.embeddings = msg.embeddings.slice(0, 6).flatMap((b) => { const x = toBuffer(b); return x ? [new Float32Array(x)] : [] })
+        player.embeddings = msg.embeddings.slice(0, 6).flatMap((b) => {
+          const x = toBuffer(b)
+          return x ? [new Float32Array(x)] : []
+        })
         this.log('info', `${player.name}: ${player.embeddings.length} face scan(s) received`)
         void this.ensureFaces().then(() => this.statsSoon())
         break
@@ -499,13 +522,23 @@ export class HostGame {
   private onMeta(ownerId: string, items: MetaItem[]) {
     const owner = this.engine.player(ownerId)
     if (!owner || this.engine.locked || !Array.isArray(items)) return
-    const have = new Set(this.metas.filter((m) => m.ownerId === ownerId).map((m) => m.clientId))
+    const mine = new Map(this.metas.filter((m) => m.ownerId === ownerId).map((m) => [m.clientId, m]))
+    const have = new Set(mine.keys())
     const acked: string[] = []
     const added: MetaPhoto[] = []
     for (const it of items.slice(0, 200)) {
       if (!it || typeof it.id !== 'string' || !isFinite(it.date)) continue
       acked.push(it.id)
-      if (have.has(it.id) || have.size >= MAX_PHOTOS_PER_PLAYER) continue
+      const known = mine.get(it.id)
+      if (known) {
+        // a phone shares locations later when the host switches to a map mode
+        if (!known.gps && it.gps) {
+          known.gps = it.gps
+          added.push(known)
+        }
+        continue
+      }
+      if (have.size >= MAX_PHOTOS_PER_PLAYER) continue
       const thumb = toBuffer(it.thumb)
       if (!thumb || thumb.byteLength > 120_000) continue
       have.add(it.id)
@@ -520,10 +553,14 @@ export class HostGame {
         sharp: Number(it.sharp) || 0,
         w: Number(it.w) || 0,
         h: Number(it.h) || 0,
-        faces: (it.faces ?? []).slice(0, 12).flatMap((b) => { const x = toBuffer(b); return x ? [new Float32Array(x)] : [] }),
+        faces: (it.faces ?? []).slice(0, 12).flatMap((b) => {
+          const x = toBuffer(b)
+          return x ? [new Float32Array(x)] : []
+        }),
         thumb: new Blob([thumb], { type: 'image/jpeg' }),
       }
       this.metas.push(meta)
+      mine.set(it.id, meta)
       added.push(meta)
     }
     if (added.length) void saveMetas(added)
@@ -565,7 +602,8 @@ export class HostGame {
     clearTimeout(w.timer)
     this.waiters.delete(key)
     const buf = toBuffer(data)
-    if (!buf || buf.byteLength < 100 || buf.byteLength > 8_000_000) return w.reject(new Error(`received an invalid photo (${Object.prototype.toString.call(data)}, ${buf?.byteLength ?? 0} bytes)`))
+    if (!buf || buf.byteLength < 100 || buf.byteLength > 8_000_000)
+      return w.reject(new Error(`received an invalid photo (${Object.prototype.toString.call(data)}, ${buf?.byteLength ?? 0} bytes)`))
     w.resolve(new Blob([buf], { type: 'image/jpeg' }))
   }
 
@@ -664,7 +702,8 @@ export class HostGame {
     try {
       const seated = e.players.filter((p) => p.role === 'player' && !p.pending)
       if (!seated.length) return this.fail('Wait for at least one player to join.')
-      const h = await this.ensureFaces()
+      // nobody has a selfie: nothing to match against, so do not download the face models at all
+      const h = seated.some((p) => p.embeddings.length) ? await this.ensureFaces() : null
       const roster = seated.map((p) => ({ id: p.id, embeddings: p.embeddings }))
       const thr = e.settings.faceThreshold
       const people = (faces: Float32Array[]) => (h ? matchPeople(faces, roster, similarity, thr) : [])
@@ -704,7 +743,8 @@ export class HostGame {
           thumb: () => resizeToJpeg(it.file, 320, 0.7),
         }))
       })
-      if (!cands.length && needGps && totalFound) return this.fail(`None of the ${totalFound} photos has a location (GPS). Switch to timeline mode or use photos with location tags.`)
+      if (!cands.length && needGps && totalFound)
+        return this.fail(`None of the ${totalFound} photos has a location (GPS). Switch to timeline mode or use photos with location tags.`)
       if (!cands.length) return this.fail('No photos yet. Load a photo folder or let players share photos.')
       const owners = new Set(cands.map((c) => c.owner)).size
       const count = e.settings.deckSize
@@ -717,8 +757,14 @@ export class HostGame {
       const deck = chosen.map((c) => makers.get(c.id)!())
       e.deck = []
       e.addToDeck(deck)
-      this.log('info', `Deck ready: ${deck.length} photos picked from ${cands.length} shared (${deck.filter((d) => d.ownerId).length} on phones, ${deck.filter((d) => !d.ownerId).length} from the folder)`)
-      if (!e.start()) return this.fail(`Not enough usable photos (${deck.length}). Need at least ${seated.length * e.rules.startingCards(e.settings) + 1}${needGps ? ' with a location' : ''}. Photos without a date, tiny, blurry or duplicate ones are skipped.`)
+      this.log(
+        'info',
+        `Deck ready: ${deck.length} photos picked from ${cands.length} shared (${deck.filter((d) => d.ownerId).length} on phones, ${deck.filter((d) => !d.ownerId).length} from the folder)`,
+      )
+      if (!e.start())
+        return this.fail(
+          `Not enough usable photos (${deck.length}). Need at least ${seated.length * e.rules.startingCards(e.settings) + 1}${needGps ? ' with a location' : ''}. Photos without a date, tiny, blurry or duplicate ones are skipped.`,
+        )
       this.sync()
       return true
     } finally {

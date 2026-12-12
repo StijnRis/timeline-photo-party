@@ -6,7 +6,7 @@
   const st = lib.state
   const ui = game.ui
   const needGps = $derived($ui.snap?.settings.gameMode !== undefined && $ui.snap.settings.gameMode !== 'timeline')
-  $effect(() => { lib.needGps = needGps })
+  $effect(() => lib.setNeedGps(needGps, game))
 
   function pick(e: Event) {
     const files = Array.from((e.target as HTMLInputElement).files ?? [])
@@ -25,14 +25,29 @@
 <div class="col">
   <h2 style="margin:0">Your photos</h2>
   <p class="muted" style="margin:0">
-    Add as many photos as you like, from your <b>camera roll</b> (photos saved from WhatsApp or Instagram have no date). Your phone checks the date,
-    sharpness and faces and tells the host screen. The host then picks a varied set, and <b>only the photos that get played</b> are sent over, one at a time.
+    Add as many photos as you like, from your <b>camera roll</b> (photos saved from WhatsApp or Instagram have no date). Your phone checks the date, sharpness
+    and faces and tells the host screen. The host then picks a varied set, and <b>only the photos that get played</b> are sent over, one at a time.
   </p>
   {#if needGps}
     <p class="muted" style="margin:0">
       📍 This game uses a map: only photos with a <b>location</b> work. Turn on location tagging in your camera app; photos without one are left out.
+      <b>Their location is sent to the host screen</b> as coordinates, and shown on the map after each round.
     </p>
   {/if}
+
+  <details class="muted" style="font-size:.85rem">
+    <summary>What leaves your phone?</summary>
+    <ul style="margin:.4rem 0 0;padding-left:1.1rem">
+      <li>Everything goes straight to the host screen, nothing is uploaded to a server.</li>
+      <li>Sent up front: the photo's date, size, sharpness, face numbers (no face pictures) and a tiny preview.</li>
+      <li>Sent only when a photo is played: a resized copy. Re-encoding removes the original EXIF data and GPS from the file.</li>
+      <li>
+        {needGps
+          ? 'Map game: the location of each photo is also sent, as plain coordinates, because the guesses must be checked.'
+          : 'The location of your photos is not sent. It would only be sent if the host switches to a map game.'}
+      </li>
+    </ul>
+  </details>
 
   <label class="btn pink" style="cursor:pointer">
     🖼️ {$st.stored ? 'Add more photos' : 'Choose photos'}
@@ -42,7 +57,9 @@
   {#if $st.analysing || $st.done}
     <div class="bar"><i style="width:{$st.total ? ($st.done / $st.total) * 100 : 0}%"></i></div>
     <div class="muted center" style="font-size:.9rem">
-      {$st.analysing ? 'Analysing' : 'Analysed'} {$st.done}/{$st.total} {eta}
+      {$st.analysing ? 'Analysing' : 'Analysed'}
+      {$st.done}/{$st.total}
+      {eta}
       {#if $st.note}· {$st.note}{/if}
     </div>
     {#if $st.analysing}<button class="ghost small" onclick={() => lib.cancel()}>Stop (keeps what’s done)</button>{/if}
@@ -52,8 +69,12 @@
     <div class="panel col" style="gap:.4rem">
       <div class="row" style="justify-content:space-between"><span>Shared with the host</span><b>{$st.acked} / {$st.stored}</b></div>
       <div class="row" style="justify-content:space-between"><span class="muted">With faces</span><span>{$st.withFaces}</span></div>
-      {#if $st.skipped}<div class="row" style="justify-content:space-between"><span class="muted">Unreadable (skipped)</span><span>{$st.skipped}</span></div>{/if}
-      <div class="row" style="justify-content:space-between"><span class="muted">Face recognition</span><span>{$st.faces == null ? '…' : $st.faces ? 'on' : 'not available'}</span></div>
+      {#if $st.skipped}<div class="row" style="justify-content:space-between">
+          <span class="muted">Unreadable (skipped)</span><span>{$st.skipped}</span>
+        </div>{/if}
+      <div class="row" style="justify-content:space-between">
+        <span class="muted">Face recognition</span><span>{$st.faces == null ? '…' : $st.faces ? 'on' : 'not available'}</span>
+      </div>
       {#if $st.served}<div class="row" style="justify-content:space-between"><span class="muted">Sent during the game</span><span>{$st.served}</span></div>{/if}
     </div>
   {/if}
@@ -65,7 +86,12 @@
       {#each $st.undated as it (it.id)}
         <div class="row" style="flex-wrap:nowrap">
           <img src={it.url} alt="" class="mini" />
-          <input type="month" min="1995-01" max={new Date().toISOString().slice(0, 7)} onchange={(e) => lib.setManual(it.id, (e.target as HTMLInputElement).value, game)} />
+          <input
+            type="month"
+            min="1995-01"
+            max={new Date().toISOString().slice(0, 7)}
+            onchange={(e) => lib.setManual(it.id, (e.target as HTMLInputElement).value, game)}
+          />
           <button class="ghost small" onclick={() => lib.skipUndated(it.id)} aria-label="Leave out">✕</button>
         </div>
       {/each}
@@ -75,8 +101,8 @@
   <div class="panel" style="border-color:var(--yellow)">
     <b>Keep this page open</b>
     <div class="muted" style="font-size:.85rem">
-      The host asks your phone for a photo right when it is played. If the screen locks or you switch apps for long, the connection drops
-      (it reconnects automatically when you come back). {$ui.online ? '' : '⚠ Offline right now.'}
+      The host asks your phone for a photo right when it is played. If the screen locks or you switch apps for long, the connection drops (it reconnects
+      automatically when you come back). {$ui.online ? '' : '⚠ Offline right now.'}
     </div>
   </div>
   <div class="muted" style="font-size:.78rem">
@@ -85,5 +111,11 @@
 </div>
 
 <style>
-  .mini { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; flex: none; }
+  .mini {
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+    border-radius: 10px;
+    flex: none;
+  }
 </style>

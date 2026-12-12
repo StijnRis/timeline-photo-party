@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./faces', () => ({ loadHuman: async () => null, similarity: () => 0, detectFaces: async () => [], averageEmbedding: () => null, facesAvailable: () => false }))
+vi.mock('./faces', () => ({
+  loadHuman: async () => null,
+  similarity: () => 0,
+  detectFaces: async () => [],
+  averageEmbedding: () => null,
+  facesAvailable: () => false,
+}))
 
 import { forgetRoom, lastRoom, rememberRoom } from './client'
 import { HostGame } from './host'
@@ -170,6 +176,19 @@ describe('a whole round over the wire', () => {
     await host.startGame()
     for (let i = 0; i < 3; i++) await flush()
     expect(host.engine.loadError ?? host.engine.notice).toBeTruthy()
+    host.destroy()
+  })
+
+  it('fills in locations later when the host switches to a map mode', async () => {
+    const [a] = await twoPlayers()
+    const item = { ...meta(20, 0), id: 'late', gps: null }
+    a.send({ t: 'meta', items: [item] })
+    await flush()
+    const stored = () => (host as unknown as { metas: { clientId: string; gps: unknown }[] }).metas.find((m) => m.clientId === 'late')
+    expect(stored()?.gps).toBeNull()
+    a.send({ t: 'meta', items: [{ ...item, gps: { lat: 48.85, lon: 2.35 } }] })
+    await flush()
+    expect(stored()?.gps).toEqual({ lat: 48.85, lon: 2.35 })
     host.destroy()
   })
 

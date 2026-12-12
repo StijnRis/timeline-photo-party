@@ -94,7 +94,8 @@ export async function clearSession() {
 
 export const saveMetas = (metas: SavedMeta[]) => safe(() => setMany(metas.map((m) => [META_PREFIX + m.id, m] as [string, SavedMeta])), undefined)
 export const deleteMetas = (ids: string[]) => safe(() => delMany(ids.map((id) => META_PREFIX + id)), undefined)
-export const loadMetas = (ids: string[]) => safe(async () => (await getMany<SavedMeta>(ids.map((id) => META_PREFIX + id))).filter((m): m is SavedMeta => !!m), [] as SavedMeta[])
+export const loadMetas = (ids: string[]) =>
+  safe(async () => (await getMany<SavedMeta>(ids.map((id) => META_PREFIX + id))).filter((m): m is SavedMeta => !!m), [] as SavedMeta[])
 
 /** Thumbnails of folder photos that already sit on a timeline (the folder itself cannot be reopened after a reload). */
 export const saveThumb = (id: string, blob: Blob) => safe(() => set(THUMB_PREFIX + id, blob), undefined)

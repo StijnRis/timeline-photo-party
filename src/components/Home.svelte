@@ -17,13 +17,15 @@
     <div style="font-size:3.4rem">📸</div>
     <h1>Timeline Photo Party</h1>
     <p class="muted">
-      Put your own photos in the right order. The big screen shows a photo, you decide where it belongs on your timeline.
-      Inspired by Hitster, played with your friends' camera rolls.
+      Put your own photos in the right order. The big screen shows a photo, you decide where it belongs on your timeline. Inspired by Hitster, played with your
+      friends' camera rolls.
     </p>
   </div>
 
   {#if back}
-    <a class="btn pink big center" href="#/join/{back.code}{back.fp ? `/${back.fp}` : ''}" style="text-decoration:none">↩️ Back to room <span class="code">{back.code}</span></a>
+    <a class="btn pink big center" href="#/join/{back.code}{back.fp ? `/${back.fp}` : ''}" style="text-decoration:none">
+      ↩️ Back to room <span class="code">{back.code}</span>
+    </a>
   {/if}
 
   <form class="panel col" onsubmit={join}>

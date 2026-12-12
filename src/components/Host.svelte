@@ -42,8 +42,8 @@
     <div style="font-size:3rem">🔄</div>
     <h2>Continue your game?</h2>
     <p class="muted">
-      Room <b class="code">{saved.code}</b> was open {ago(saved.at)}: {people.length} {people.length === 1 ? 'person' : 'people'}, {where}.
-      Phones rejoin by themselves. Photos on folder-loaded libraries need to be loaded again.
+      Room <b class="code">{saved.code}</b> was open {ago(saved.at)}: {people.length}
+      {people.length === 1 ? 'person' : 'people'}, {where}. Phones rejoin by themselves. Photos on folder-loaded libraries need to be loaded again.
     </p>
     <button class="pink big" onclick={resume} disabled={busy}>{busy ? 'Restoring…' : 'Continue this game'}</button>
     <button class="ghost" onclick={fresh} disabled={busy}>Start a new game</button>

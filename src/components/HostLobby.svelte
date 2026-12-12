@@ -8,7 +8,6 @@
 
   let { game }: { game: HostGame } = $props()
   const ui = game.ui
-  const s = $derived($ui.snap.settings)
   const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
   let copied = $state(false)
   const players = $derived($ui.snap.players.filter((p) => p.role === 'player' && !p.pending))
@@ -114,7 +113,9 @@
     {#if ix.total}
       <div class="bar"><i style="width:{(ix.done / ix.total) * 100}%"></i></div>
       <div class="muted" style="font-size:.85rem">
-        {ix.running ? 'Indexing folder' : 'Folder indexed'} {ix.done}/{ix.total} {eta}
+        {ix.running ? 'Indexing folder' : 'Folder indexed'}
+        {ix.done}/{ix.total}
+        {eta}
         · {$ui.libraryCount} usable{ix.skipped ? ` · ${ix.skipped} skipped (no date or unreadable)` : ''}
         · {ix.faces ? 'face recognition on' : 'face recognition unavailable'}
       </div>
@@ -183,7 +184,10 @@
     <details class="panel">
       <summary>Event log ({$ui.log.length})</summary>
       {#each [...$ui.log].reverse().slice(0, 30) as l}
-        <div style="font-size:.85rem;color:{l.level === 'error' ? 'var(--red)' : l.level === 'warn' ? 'var(--yellow)' : 'var(--muted)'}">{hhmm(l.at)} {l.msg}</div>
+        <div style="font-size:.85rem;color:{l.level === 'error' ? 'var(--red)' : l.level === 'warn' ? 'var(--yellow)' : 'var(--muted)'}">
+          {hhmm(l.at)}
+          {l.msg}
+        </div>
       {/each}
     </details>
   {/if}
@@ -195,17 +199,77 @@
 </div>
 
 <style>
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .6rem; }
-  .tile { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: .7rem; display: flex; flex-direction: column; align-items: center; }
-  .tile b { font-size: 1.6rem; text-align: center; }
-  .tile b:has(+ span) { overflow-wrap: anywhere; }
-  .tile span { color: var(--muted); font-size: .8rem; }
-  .chart { display: flex; align-items: flex-end; gap: 3px; height: 110px; padding-bottom: 16px; }
-  .colbar { flex: 1; min-width: 6px; height: 100%; position: relative; display: flex; align-items: flex-end; }
-  .colbar i { width: 100%; background: linear-gradient(var(--pink), var(--yellow)); border-radius: 4px 4px 0 0; display: block; }
-  .colbar small { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); font-size: .6rem; color: var(--muted); }
-  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); }
-  th { color: var(--muted); font-weight: 600; font-size: .78rem; }
-  details summary { cursor: pointer; }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 0.6rem;
+  }
+  .tile {
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 0.7rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .tile b {
+    font-size: 1.6rem;
+    text-align: center;
+  }
+  .tile b:has(+ span) {
+    overflow-wrap: anywhere;
+  }
+  .tile span {
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  .chart {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 110px;
+    padding-bottom: 16px;
+  }
+  .colbar {
+    flex: 1;
+    min-width: 6px;
+    height: 100%;
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+  }
+  .colbar i {
+    width: 100%;
+    background: linear-gradient(var(--pink), var(--yellow));
+    border-radius: 4px 4px 0 0;
+    display: block;
+  }
+  .colbar small {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.6rem;
+    color: var(--muted);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+  th,
+  td {
+    text-align: left;
+    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid var(--line);
+  }
+  th {
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.78rem;
+  }
+  details summary {
+    cursor: pointer;
+  }
 </style>

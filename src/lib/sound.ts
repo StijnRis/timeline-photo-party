@@ -42,5 +42,7 @@ export function setMuted(m: boolean) {
   muted = m
   try {
     localStorage.setItem(KEY, m ? '1' : '0')
-  } catch {}
+  } catch {
+    /* storage unavailable: the choice just is not remembered */
+  }
 }

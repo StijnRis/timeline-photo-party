@@ -32,6 +32,13 @@ export const mapMode: ModeRules = {
         stolen = true
       }
     }
-    return { correct, awardedTo, stolen, challengerResults, map: { ...gps, guesses, winnerId: awardedTo, nearestCardKm: isFinite(nearest) ? nearest : null }, slot: null }
+    return {
+      correct,
+      awardedTo,
+      stolen,
+      challengerResults,
+      map: { ...gps, guesses, winnerId: awardedTo, nearestCardKm: isFinite(nearest) ? nearest : null },
+      slot: null,
+    }
   },
 }

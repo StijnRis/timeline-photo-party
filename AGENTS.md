@@ -1,4 +1,5 @@
 # Agent instructions
 
 - When a task is done, merge your work directly into `main` (no pull request needed) and push `main`.
-- Before merging run `npm run check`, `npm test` and `npm run build`.
+- Before merging run `npm run lint`, `npm run check`, `npm test` and `npm run build`.
+- The project must stay **fully free and need nothing hosted**: no backend, no signalling or TURN server of our own, no paid or key-gated services, no accounts. Use only the static site on GitHub Pages and free public services (PeerJS signalling, public STUN/TURN, OpenStreetMap tiles). Do not add scripts or docs for running a server.

@@ -1,6 +1,5 @@
 import { cosineSimilarity } from './selection'
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type HumanLike = any
 let humanPromise: Promise<HumanLike | null> | null = null
 let human: HumanLike | null = null
@@ -9,7 +8,7 @@ let human: HumanLike | null = null
 export function loadHuman(onStatus?: (s: string) => void): Promise<HumanLike | null> {
   humanPromise ??= (async () => {
     try {
-      onStatus?.('Loading face model…')
+      onStatus?.('Loading face recognition…')
       const mod = await import('@vladmandic/human')
       const Human = mod.Human ?? (mod as any).default
       const modelBasePath = new URL('models/', document.baseURI).href
@@ -38,7 +37,9 @@ export function loadHuman(onStatus?: (s: string) => void): Promise<HumanLike | n
       for (const backend of ['webgl', 'cpu']) {
         try {
           const h = new Human({ ...base, backend } as any)
+          onStatus?.('Loading face models (7 MB, only the first time)…')
           await h.load()
+          onStatus?.('Warming up…')
           await h.warmup()
           human = h
           return h
