@@ -1,6 +1,6 @@
 <script lang="ts">
   import { describeNetError, joinLink } from '../lib/net'
-  import type { HostGame } from '../lib/host'
+  import { HostGame } from '../lib/host'
   import { fmtDate, fmtTime } from '../lib/format'
   import Timeline from './Timeline.svelte'
   import Timer from './Timer.svelte'
@@ -119,6 +119,12 @@
       eng.advance()
     }
   }
+  /** a new room: forget the finished game, drop its code from the address, and reload to start clean */
+  async function newGame() {
+    await HostGame.discardSaved()
+    history.replaceState(null, '', '#/host')
+    location.reload()
+  }
   function fullscreen() {
     if (document.fullscreenElement) document.exitFullscreen()
     else document.documentElement.requestFullscreen?.()
@@ -148,7 +154,7 @@
       {/each}
       <div class="row" style="justify-content:center">
         <button class="pink" onclick={() => game.playAgain()}>Play again with new photos</button>
-        <button class="ghost" onclick={() => location.reload()}>New game</button>
+        <button class="ghost" onclick={newGame}>New game</button>
       </div>
     </div>
   {:else}
