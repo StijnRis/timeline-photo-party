@@ -89,7 +89,7 @@
     selfieBusy = true
     selfieNote = 'Looking at your face…'
     try {
-      const bmp = await createImageBitmap(file, { resizeWidth: 480 })
+      const bmp = await createImageBitmap(file, { resizeWidth: 480, imageOrientation: 'from-image' })
       const preview = await avatarFrom(bmp, 160)
       if (slot === 0 || !avatar) avatar = await avatarFrom(bmp, 96)
       bmp.close()

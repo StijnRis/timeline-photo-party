@@ -104,10 +104,11 @@ export async function readMeta(file: Blob): Promise<FileMeta> {
 
 async function decode(file: File, maxSide: number): Promise<ImageBitmap> {
   // resize while decoding: much cheaper than decoding a full 12 MP image
-  const probe = await createImageBitmap(file, { resizeWidth: maxSide, resizeQuality: 'medium' })
+  // imageOrientation is explicit: with resize options some browsers otherwise ignore the EXIF rotation
+  const probe = await createImageBitmap(file, { resizeWidth: maxSide, resizeQuality: 'medium', imageOrientation: 'from-image' })
   if (probe.height > maxSide * 1.5) {
     probe.close()
-    return createImageBitmap(file, { resizeHeight: maxSide, resizeQuality: 'medium' })
+    return createImageBitmap(file, { resizeHeight: maxSide, resizeQuality: 'medium', imageOrientation: 'from-image' })
   }
   return probe
 }
