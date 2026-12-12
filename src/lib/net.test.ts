@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_ICE_SERVERS, iceServers, parseTurn, peerOptions } from './net'
+import { DEFAULT_ICE_SERVERS, describeNetError, iceServers, parseTurn, peerOptions } from './net'
 
 describe('TURN configuration', () => {
   it('parses host, host:port and credentials', () => {
@@ -25,5 +25,13 @@ describe('TURN configuration', () => {
     expect(peerOptions('')).not.toHaveProperty('host')
     expect(peerOptions('?signal=localhost:9000')).toMatchObject({ host: 'localhost', port: 9000, secure: false })
     expect(peerOptions('?signal=sig.example.com')).toMatchObject({ host: 'sig.example.com', port: 443, secure: true })
+  })
+})
+
+describe('describeNetError', () => {
+  it('explains known types and falls back for unknown ones', () => {
+    expect(describeNetError('peer-unavailable')).toMatch(/host room was not found/)
+    expect(describeNetError('socket-error')).toMatch(/signalling server/)
+    expect(describeNetError('weird')).toMatch(/Unexpected/)
   })
 })

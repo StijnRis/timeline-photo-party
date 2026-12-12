@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { joinLink } from '../lib/net'
+  import { describeNetError, joinLink } from '../lib/net'
   import type { HostGame } from '../lib/host'
   import { fmtDate, fmtTime } from '../lib/format'
   import Timeline from './Timeline.svelte'
@@ -367,7 +367,9 @@
         <SettingsForm {game} />
       {:else}
         <div class="muted" style="font-size:.8rem">
-          Signalling server: {$ui.net}{$ui.netDetail ? ` (${$ui.netDetail})` : ''} · players online: {seated.filter((p) => p.connected).length}/{seated.length}
+          Signalling server: {$ui.net}{$ui.netDetail ? ` (${describeNetError($ui.netDetail)} [${$ui.netDetail}])` : ''} · players online: {seated.filter(
+            (p) => p.connected,
+          ).length}/{seated.length}
         </div>
         {#each [...$ui.log].reverse() as l}
           <div class="line {l.level}"><span class="muted">{hhmmss(l.at)}</span> {l.msg}</div>

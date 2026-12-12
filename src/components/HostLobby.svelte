@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { joinLink } from '../lib/net'
+  import { describeNetError, joinLink } from '../lib/net'
   import type { HostGame } from '../lib/host'
   import { fmtMonth } from '../lib/format'
   import { fmtSpan } from '../lib/stats'
@@ -51,7 +51,11 @@
     <h1 style="margin:0">📸 Timeline Photo Party</h1>
     <div class="row">
       <span class="tag" class:ok={$ui.net === 'ready'} class:bad={$ui.net === 'error'}>
-        {$ui.net === 'ready' ? 'Room open' : $ui.net === 'error' ? `Connection problem ${$ui.netDetail}` : 'Opening room…'}
+        {$ui.net === 'ready'
+          ? 'Room open'
+          : $ui.net === 'error'
+            ? `Connection problem: ${describeNetError($ui.netDetail)} (${$ui.netDetail})`
+            : 'Opening room…'}
       </span>
     </div>
   </div>

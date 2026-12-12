@@ -53,6 +53,28 @@ export function joinLink(code: string, fp?: string): string {
   const q = keep.toString()
   return `${location.origin}${location.pathname}${q ? `?${q}` : ''}#/join/${code}${fp ? `/${fp}` : ''}`
 }
+/** Plain-language meaning of a PeerJS / connection error type, so the UI never shows a bare code. */
+export function describeNetError(type: string): string {
+  switch (type) {
+    case 'peer-unavailable':
+      return 'The host room was not found. Check that the host screen is open and the code is right.'
+    case 'network':
+    case 'socket-error':
+    case 'socket-closed':
+    case 'server-error':
+      return 'Cannot reach the signalling server (0.peerjs.com). A firewall, ad-blocker, VPN or DNS filter may block it.'
+    case 'webrtc':
+      return 'The browser could not set up a direct connection. A VPN, privacy extension or strict network may block WebRTC.'
+    case 'unavailable-id':
+      return 'This room is already open in another tab or device.'
+    case 'connection-lost':
+      return 'The connection to the host dropped. Retrying.'
+    case 'data-error':
+      return 'The data channel to the host failed. Retrying.'
+    default:
+      return 'Unexpected network problem.'
+  }
+}
 export const hostPeerId = (code: string) => PREFIX + code.toLowerCase()
 
 export interface Conn {
@@ -248,25 +270,24 @@ export class ClientNet implements ClientTransport {
           ready()
         } else this.fail(dc)
       })
-      const lost = () => {
+      const lost = (detail: string) => () => {
         if (this.dc === dc) {
           this.dc = null
-          this.retry()
+          this.retry(detail)
         }
       }
-      dc.on('close', lost)
-      dc.on('error', lost)
+      dc.on('close', lost('connection-lost'))
+      dc.on('error', lost('data-error'))
     }
     if (!this.peer || this.peer.destroyed) {
       const peer = new Peer(peerOptions())
       this.peer = peer
       peer.on('open', () => run(peer))
       peer.on('error', (e) => {
-        this.onStatus('closed', e.type)
         // peer-unavailable = host not (yet) there
         this.peer?.destroy()
         this.peer = null
-        this.retry()
+        this.retry(e.type)
       })
       peer.on('disconnected', () => !peer.destroyed && peer.reconnect())
     } else if (this.peer.open) run(this.peer)
@@ -280,9 +301,9 @@ export class ClientNet implements ClientTransport {
     this.onFail('Could not verify this is the real host screen. Scan the QR code on the host screen again.')
   }
 
-  private retry() {
+  private retry(detail?: string) {
     if (this.dead) return
-    this.onStatus('closed')
+    this.onStatus('closed', detail)
     const wait = Math.min(1000 * 2 ** Math.min(this.attempt++, 3), 6000)
     setTimeout(() => !this.dead && !(this.dc && this.dc.open) && this.connect(), wait)
   }
