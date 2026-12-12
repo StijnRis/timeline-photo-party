@@ -12,8 +12,7 @@
     "build": "npm run models && vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run",
-    "signal": "node scripts/signal.mjs"
+    "test": "vitest run"
   },
   "dependencies": {
     "@vladmandic/human": "^3.3.6",

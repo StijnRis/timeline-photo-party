@@ -130,7 +130,8 @@ async function renderImages(page, specs, faceB64) {
 
 async function main() {
   console.log(`E2E: ${PHOTOS} photos per phone, ${LIB} in the folder`)
-  sh('node', ['scripts/signal.mjs'], { PORT: String(SIG), HOST: '127.0.0.1' })
+  // throw-away local signalling server (dev dependency `peer`), only for this test run
+  sh('node', ['--input-type=module', '-e', `import { PeerServer } from 'peer'; PeerServer({ port: ${SIG}, path: '/', host: '127.0.0.1' })`])
   sh('npx', ['vite', '--port', String(WEB), '--strictPort'])
   await waitHttp(`http://localhost:${WEB}/`)
   await sleep(500)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type Snapshot } from './types'
-import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
+import { isValidClientMsg, isValidHostMsg, publicSnapshot, safeEqual } from './validate'
 
 const hello = { t: 'hello', token: null, name: 'A', role: 'player', password: '', avatar: null }
 
@@ -39,4 +39,28 @@ it('safeEqual', () => {
   expect(safeEqual('abc', 'abc')).toBe(true)
   expect(safeEqual('abc', 'abd')).toBe(false)
   expect(safeEqual('abc', 'ab')).toBe(false)
+})
+
+describe('isValidHostMsg', () => {
+  const snap = { phase: 'lobby', code: 'ABC123', players: [], settings: {} }
+  it('accepts every message the host sends', () => {
+    for (const m of [
+      { t: 'pong' },
+      { t: 'pending' },
+      { t: 'kicked' },
+      { t: 'denied', reason: 'no' },
+      { t: 'want', id: 'p1' },
+      { t: 'meta-ack', ids: ['a', 'b'] },
+      { t: 'snap', snap },
+      { t: 'welcome', playerId: 'p', token: 't', role: 'player', have: [], started: false },
+      { t: 'auth-proof', pub: new ArrayBuffer(65), sig: new ArrayBuffer(64) },
+    ])
+      expect(isValidHostMsg(m), m.t).toBe(true)
+  })
+
+  it('rejects unknown, malformed and prototype-key messages', () => {
+    for (const m of [null, 'x', [], {}, { t: 'nope' }, { t: 'toString' }, { t: '__proto__' }, { t: 'snap' }, { t: 'snap', snap: { phase: 1 } }, { t: 'want', id: 5 }, { t: 'welcome', role: 'admin' }])
+      expect(isValidHostMsg(m)).toBe(false)
+    expect(isValidClientMsg({ t: 'constructor' })).toBe(false)
+  })
 })

@@ -1,4 +1,4 @@
-import type { ClientMsg, Snapshot } from './types'
+import type { ClientMsg, HostMsg, Snapshot } from './types'
 
 const MAX_EMBEDDING_BYTES = 16 * 1024
 const MAX_PHOTO_BYTES = 4_000_000
@@ -14,64 +14,83 @@ const isBuf = (v: unknown, max: number): v is ArrayBuffer => (v instanceof Array
 const isEmbeddings = (v: unknown, maxCount: number): v is ArrayBuffer[] =>
   Array.isArray(v) && v.length <= maxCount && v.every((b) => isBuf(b, MAX_EMBEDDING_BYTES) && b.byteLength % 4 === 0)
 
+type Rec = Record<string, unknown>
+type Check = (x: Rec) => boolean
+
+const isMeta = (it: any) =>
+  it &&
+  isStr(it.id, 64) &&
+  isNum(it.date) &&
+  typeof it.hasTime === 'boolean' &&
+  (it.dateSource === 'exif' || it.dateSource === 'manual' || it.dateSource === 'file') &&
+  isGps(it.gps) &&
+  isStr(it.hash, 16) &&
+  isNum(it.sharp) &&
+  isNum(it.w) &&
+  isNum(it.h) &&
+  isEmbeddings(it.faces, 12) &&
+  isBuf(it.thumb, MAX_THUMB_BYTES)
+
+/**
+ * One checker per message type. Typing the table by the protocol unions makes the compiler
+ * complain when a message type is added to `types.ts` without a validator here.
+ */
+const CLIENT_CHECKS: { [K in ClientMsg['t']]: Check } = {
+  ping: () => true,
+  lock: () => true,
+  auth: (x) => isBuf(x.nonce, 16) && (x.nonce as ArrayBuffer).byteLength === 16,
+  hello: (x) =>
+    (x.token === null || isStr(x.token, 64)) &&
+    isStr(x.name, 200) &&
+    (x.role === 'player' || x.role === 'audience') &&
+    isStr(x.password, 200) &&
+    (x.avatar === null || isStr(x.avatar, 30000)),
+  faces: (x) => isEmbeddings(x.embeddings, 6),
+  meta: (x) => Array.isArray(x.items) && x.items.length <= 200 && x.items.every(isMeta),
+  'photo-data': (x) => isStr(x.id, 64) && isBuf(x.data, MAX_PHOTO_BYTES),
+  'photo-missing': (x) => isStr(x.id, 64),
+  place: (x) => isNum(x.slot),
+  challenge: (x) => isNum(x.slot),
+  vote: (x) => isNum(x.slot),
+  mapguess: (x) => isLat(x.lat) && isLon(x.lon),
+  guess: (x) => isNum(x.year),
+  react: (x) => isStr(x.emoji, 32),
+}
+
+const isObj = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v)
+
+const HOST_CHECKS: { [K in HostMsg['t']]: Check } = {
+  'auth-proof': (x) => isBuf(x.pub, 65) && isBuf(x.sig, 256),
+  welcome: (x) =>
+    isStr(x.playerId, 64) &&
+    isStr(x.token, 64) &&
+    (x.role === 'player' || x.role === 'audience') &&
+    Array.isArray(x.have) &&
+    x.have.length <= 100_000 &&
+    x.have.every((i) => isStr(i, 64)) &&
+    typeof x.started === 'boolean',
+  pending: () => true,
+  denied: (x) => isStr(x.reason, 500),
+  kicked: () => true,
+  snap: (x) => isObj(x.snap) && isStr(x.snap.phase, 20) && isStr(x.snap.code, 20) && Array.isArray(x.snap.players) && isObj(x.snap.settings),
+  'meta-ack': (x) => Array.isArray(x.ids) && x.ids.length <= 1000 && x.ids.every((i) => isStr(i, 64)),
+  want: (x) => isStr(x.id, 64),
+  pong: () => true,
+}
+
+const knows = (checks: object, t: unknown): boolean => typeof t === 'string' && Object.prototype.hasOwnProperty.call(checks, t)
+
 /**
  * Checks the shape of a message received from an untrusted peer, so the
  * handlers can rely on field types. Returns false for anything malformed.
  */
 export function isValidClientMsg(m: unknown): m is ClientMsg {
-  if (!m || typeof m !== 'object') return false
-  const x = m as Record<string, unknown>
-  switch (x.t) {
-    case 'ping':
-    case 'lock':
-      return true
-    case 'auth':
-      return isBuf(x.nonce, 16) && (x.nonce as ArrayBuffer).byteLength === 16
-    case 'hello':
-      return (
-        (x.token === null || isStr(x.token, 64)) &&
-        isStr(x.name, 200) &&
-        (x.role === 'player' || x.role === 'audience') &&
-        isStr(x.password, 200) &&
-        (x.avatar === null || isStr(x.avatar, 30000))
-      )
-    case 'faces':
-      return isEmbeddings(x.embeddings, 6)
-    case 'meta':
-      return (
-        Array.isArray(x.items) &&
-        x.items.length <= 200 &&
-        x.items.every((it: any) =>
-          it &&
-          isStr(it.id, 64) &&
-          isNum(it.date) &&
-          typeof it.hasTime === 'boolean' &&
-          (it.dateSource === 'exif' || it.dateSource === 'manual' || it.dateSource === 'file') &&
-          isGps(it.gps) &&
-          isStr(it.hash, 16) &&
-          isNum(it.sharp) &&
-          isNum(it.w) &&
-          isNum(it.h) &&
-          isEmbeddings(it.faces, 12) &&
-          isBuf(it.thumb, MAX_THUMB_BYTES),
-        )
-      )
-    case 'photo-data':
-      return isStr(x.id, 64) && isBuf(x.data, MAX_PHOTO_BYTES)
-    case 'photo-missing':
-      return isStr(x.id, 64)
-    case 'place':
-    case 'challenge':
-    case 'vote':
-      return isNum(x.slot)
-    case 'mapguess':
-      return isLat(x.lat) && isLon(x.lon)
-    case 'guess':
-      return isNum(x.year)
-    case 'react':
-      return isStr(x.emoji, 32)
-  }
-  return false
+  return isObj(m) && knows(CLIENT_CHECKS, m.t) && CLIENT_CHECKS[m.t as ClientMsg['t']](m)
+}
+
+/** Same for what a phone receives from the host (the host is verified, but a bug or a stale build must not crash the UI). */
+export function isValidHostMsg(m: unknown): m is HostMsg {
+  return isObj(m) && knows(HOST_CHECKS, m.t) && HOST_CHECKS[m.t as HostMsg['t']](m)
 }
 
 /** Snapshot safe to send to phones: the room password stays on the host. */

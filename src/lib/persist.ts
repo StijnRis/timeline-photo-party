@@ -1,0 +1,101 @@
+import { del, delMany, get, getMany, keys, set, setMany } from 'idb-keyval'
+import type { CardPub, Role, Settings } from './types'
+
+/**
+ * Host-side crash recovery. A reload, a crash or a sleeping laptop would otherwise end the party:
+ * the session is kept in IndexedDB so the host can pick the game up again. Phones rejoin with their
+ * saved token as soon as the room is back. Everything stays in this browser.
+ */
+
+const SESSION_KEY = 'tpp-host-session'
+const META_PREFIX = 'tpp-meta-'
+const THUMB_PREFIX = 'tpp-thumb-'
+const MAX_AGE_MS = 12 * 3600_000
+
+export interface SavedPlayer {
+  id: string
+  name: string
+  role: Role
+  token: string
+  avatar: string | null
+  pending: boolean
+  tokens: number
+  photosReady: number
+  cards: CardPub[]
+  embeddings: ArrayBuffer[]
+}
+
+export interface SavedEngine {
+  settings: Settings
+  locked: boolean
+  /** lightning rounds restart from the table, so only these three are kept */
+  phase: 'lobby' | 'game' | 'finished'
+  turnN: number
+  activeId: string | null
+  winnerIds: string[]
+  players: SavedPlayer[]
+  /** ids of the photos still in the deck (the photo of an unfinished turn goes back in) */
+  deck: string[]
+}
+
+export interface SavedSession {
+  v: 1
+  at: number
+  code: string
+  identity: CryptoKeyPair
+  engine: SavedEngine
+  /** ids of the photo metas stored next to this record */
+  metaIds: string[]
+}
+
+/** A phone photo's metadata as stored; `thumb` is the tiny preview. */
+export interface SavedMeta {
+  id: string
+  ownerId: string
+  clientId: string
+  date: number
+  hasTime: boolean
+  gps: { lat: number; lon: number } | null
+  hash: string
+  sharp: number
+  w: number
+  h: number
+  faces: Float32Array[]
+  thumb: Blob
+}
+
+const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
+  try {
+    return await fn()
+  } catch {
+    return fallback // private mode or storage disabled: crash recovery is a bonus, never a requirement
+  }
+}
+
+export const saveSession = (s: SavedSession) => safe(() => set(SESSION_KEY, s), undefined)
+
+export async function loadSession(now = Date.now()): Promise<SavedSession | null> {
+  const s = await safe(() => get<SavedSession>(SESSION_KEY), undefined)
+  if (!s || s.v !== 1 || !s.engine || !s.identity) return null
+  if (now - s.at > MAX_AGE_MS || s.engine.phase === 'finished') {
+    await clearSession()
+    return null
+  }
+  return s
+}
+
+export async function clearSession() {
+  await safe(async () => {
+    await del(SESSION_KEY)
+    const mine = (await keys()).filter((k): k is string => typeof k === 'string' && (k.startsWith(THUMB_PREFIX) || k.startsWith(META_PREFIX)))
+    if (mine.length) await delMany(mine)
+  }, undefined)
+}
+
+export const saveMetas = (metas: SavedMeta[]) => safe(() => setMany(metas.map((m) => [META_PREFIX + m.id, m] as [string, SavedMeta])), undefined)
+export const deleteMetas = (ids: string[]) => safe(() => delMany(ids.map((id) => META_PREFIX + id)), undefined)
+export const loadMetas = (ids: string[]) => safe(async () => (await getMany<SavedMeta>(ids.map((id) => META_PREFIX + id))).filter((m): m is SavedMeta => !!m), [] as SavedMeta[])
+
+/** Thumbnails of folder photos that already sit on a timeline (the folder itself cannot be reopened after a reload). */
+export const saveThumb = (id: string, blob: Blob) => safe(() => set(THUMB_PREFIX + id, blob), undefined)
+export const loadThumb = (id: string) => safe(() => get<Blob>(THUMB_PREFIX + id), undefined)

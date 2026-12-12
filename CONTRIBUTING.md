@@ -9,8 +9,6 @@ npm ci
 npm run dev
 ```
 
-To test with phones without internet, run `npm run signal` and open the app with `?signal=<host>:9000` (see the README).
-
 ## Before opening a PR
 
 ```bash

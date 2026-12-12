@@ -1,5 +1,7 @@
 <script lang="ts">
   import { normalizeCode } from '../lib/format'
+  import { lastRoom } from '../lib/client'
+  const back = lastRoom()
   let code = $state('')
   function join(e: Event) {
     e.preventDefault()
@@ -19,6 +21,10 @@
       Inspired by Hitster, played with your friends' camera rolls.
     </p>
   </div>
+
+  {#if back}
+    <a class="btn pink big center" href="#/join/{back.code}{back.fp ? `/${back.fp}` : ''}" style="text-decoration:none">↩️ Back to room <span class="code">{back.code}</span></a>
+  {/if}
 
   <form class="panel col" onsubmit={join}>
     <label for="code">Join a game with a room code or pasted link</label>

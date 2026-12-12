@@ -26,6 +26,15 @@
   let faceModel = $state<boolean | null>(null)
   let tab = $state<'photos' | 'game'>('photos')
 
+  // after a while without a connection, explain the usual causes instead of spinning forever
+  let slow = $state(false)
+  $effect(() => {
+    const waiting = $ui.stage === 'connecting' || ($ui.stage === 'joining' && !$ui.online)
+    if (!waiting) return void (slow = false)
+    const t = setTimeout(() => (slow = true), 15000)
+    return () => clearTimeout(t)
+  })
+
   let skipFaces = $state(false)
   const filled = $derived(selfies.filter((s) => s).length)
   const taken = $derived(selfies.filter((s) => s?.ok || (skipFaces && s)).length)
@@ -116,6 +125,14 @@
       <div style="font-size:3rem">📡</div>
       <h2>{$ui.online ? 'Joining…' : `Looking for room ${code}…`}</h2>
       <p class="muted">If this takes long, check the code and that the host screen is open.</p>
+      {#if slow}
+        <div class="panel col" style="text-align:left;font-size:.9rem">
+          <b>Still no connection?</b>
+          <span>Check that the host screen is still open and shows this code.</span>
+          <span>Guest or public Wi-Fi often blocks phones from reaching each other. Join the same Wi-Fi as the host, or switch to mobile data.</span>
+          <button type="button" class="small" onclick={() => location.reload()}>Try again</button>
+        </div>
+      {/if}
       <a href="#/">Back</a>
     </div>
   {:else if $ui.stage === 'denied' || $ui.stage === 'kicked'}

@@ -35,17 +35,24 @@ function payload(code: string, nonce: ArrayBuffer): ArrayBuffer {
 export interface Identity {
   pub: ArrayBuffer
   fp: string
+  /** the (non-extractable) key pair; CryptoKeys can be stored in IndexedDB so a reloaded host keeps its fingerprint */
+  pair: CryptoKeyPair
   sign(code: string, nonce: ArrayBuffer): Promise<ArrayBuffer>
 }
 
-export async function createIdentity(): Promise<Identity> {
-  const pair = await crypto.subtle.generateKey(ALG, false, ['sign', 'verify'])
+/** Wraps an existing key pair (fresh or restored from storage). */
+export async function identityFromPair(pair: CryptoKeyPair): Promise<Identity> {
   const pub = await crypto.subtle.exportKey('raw', pair.publicKey)
   return {
     pub,
     fp: await fingerprint(pub),
+    pair,
     sign: (code, nonce) => crypto.subtle.sign(SIG, pair.privateKey, payload(code, nonce)),
   }
+}
+
+export async function createIdentity(): Promise<Identity> {
+  return identityFromPair(await crypto.subtle.generateKey(ALG, false, ['sign', 'verify']))
 }
 
 /** True only if `pub` matches the expected fingerprint and `sig` signs our nonce. */

@@ -1,5 +1,7 @@
-import type { CardPub, LatLon, LightningReveal, MapReveal, Phase, PlayerPub, RevealPub, Role, Settings, Snapshot } from './types'
-import { distanceKm } from './geo'
+import type { SavedEngine } from './persist'
+import type { LatLon, LightningReveal, Phase, PlayerPub, RevealPub, Role, Settings, Snapshot } from './types'
+import { modeRules } from './modes'
+import { isCorrectSlot, sortCards } from './cards'
 import { DEFAULT_SETTINGS } from './types'
 
 export interface Photo {
@@ -29,16 +31,7 @@ export interface EnginePlayer extends PlayerPub {
 
 const DAY = 86_400_000
 
-/** A slot is an insertion index 0..cards.length into a date-sorted timeline. */
-export function isCorrectSlot(cards: { date: number }[], slot: number, date: number): boolean {
-  const prev = cards[slot - 1]
-  const next = cards[slot]
-  return (prev === undefined || prev.date <= date) && (next === undefined || date <= next.date)
-}
-
-export function sortCards(cards: CardPub[]): CardPub[] {
-  return cards.slice().sort((a, b) => a.date - b.date)
-}
+export { isCorrectSlot, sortCards }
 
 export class Engine {
   phase: Phase = 'lobby'
@@ -137,6 +130,10 @@ export class Engine {
     }
   }
 
+  get rules() {
+    return modeRules(this.settings.gameMode)
+  }
+
   /** timeline: place the photo in your timeline by date */
   get usesTimeline(): boolean {
     return this.settings.gameMode === 'timeline'
@@ -149,12 +146,12 @@ export class Engine {
 
   /** versus: everybody pins at once, the closest pin wins */
   get versus(): boolean {
-    return this.settings.gameMode === 'versus'
+    return this.rules.simultaneous
   }
 
   /** Cards dealt at the start: versus has no personal board to place on. */
   private get startCards(): number {
-    return this.versus ? 0 : this.settings.startingCards
+    return this.rules.startingCards(this.settings)
   }
 
   get active(): EnginePlayer | undefined {
@@ -429,52 +426,16 @@ export class Engine {
     const photo = this.current
     if (!a || !photo || (this.phase !== 'turn' && this.phase !== 'challenge')) return
     const gps = photo.gps ?? null
-    let correct = false
-    let results: { id: string; slot: number; correct: boolean }[] = []
-    let awarded: string | null = null
-    let stolen = false
-    let map: MapReveal | null = null
-    if (this.versus) {
-      // everybody pins at once: the closest pin wins
-      if (gps) {
-        const guesses = [...this.mapGuesses].map(([id, g]) => ({ id, ...g, km: distanceKm(g, gps) })).sort((x, y) => x.km - y.km)
-        map = { ...gps, guesses, winnerId: guesses[0]?.id ?? null, nearestCardKm: null }
-        awarded = map.winnerId
-      }
-    } else if (this.usesCardMap && gps) {
-      // a pin is right when it is closer to the truth than every card already on the map
-      const nearest = a.cards.reduce((m, c) => (c.gps ? Math.min(m, distanceKm(c.gps, gps)) : m), Infinity)
-      const beats = (km: number) => km < nearest
-      const guesses: { id: string; lat: number; lon: number; km: number }[] = []
-      if (this.pin) guesses.push({ id: a.id, ...this.pin, km: distanceKm(this.pin, gps) })
-      for (const c of this.challenges) {
-        const g = this.mapGuesses.get(c.id)
-        if (g) guesses.push({ id: c.id, ...g, km: distanceKm(g, gps) })
-      }
-      correct = !!this.pin && beats(guesses[0].km)
-      results = this.challenges.map((c) => ({ ...c, correct: beats(guesses.find((g) => g.id === c.id)?.km ?? Infinity) }))
-      if (correct) awarded = a.id
-      else {
-        // the closest successful challenger steals the card
-        const thief = results.filter((r) => r.correct).sort((x, y) => guesses.find((g) => g.id === x.id)!.km - guesses.find((g) => g.id === y.id)!.km)[0]
-        if (thief) {
-          awarded = thief.id
-          stolen = true
-        }
-      }
-      map = { ...gps, guesses, winnerId: awarded, nearestCardKm: isFinite(nearest) ? nearest : null }
-    } else if (this.usesTimeline) {
-      correct = this.slot != null && isCorrectSlot(a.cards, this.slot, photo.date)
-      results = this.challenges.map((c) => ({ ...c, correct: isCorrectSlot(a.cards, c.slot, photo.date) }))
-      if (correct) awarded = a.id
-      else {
-        const thief = results.find((r) => r.correct)
-        if (thief) {
-          awarded = thief.id
-          stolen = true
-        }
-      }
-    }
+    const outcome = this.rules.resolve({
+      activeCards: a.cards,
+      activeId: a.id,
+      photo,
+      slot: this.slot,
+      pin: this.pin,
+      challenges: this.challenges,
+      guesses: this.mapGuesses,
+    })
+    const { correct, awardedTo: awarded, stolen, map, challengerResults: results } = outcome
     const cardsTo = awarded ? [awarded] : []
     for (const id of cardsTo) {
       const w = this.player(id)
@@ -492,7 +453,7 @@ export class Engine {
       stolen,
       faces: photo.people,
       ownerId: photo.ownerId,
-      slot: this.usesTimeline ? this.slot : null,
+      slot: outcome.slot,
       cardsTo,
       map,
       challengerResults: results,
@@ -660,6 +621,85 @@ export class Engine {
 
   destroy() {
     this.clearTimer()
+  }
+
+  // ---- crash recovery ----------------------------------------------------------
+  /** Plain data for IndexedDB. Photos are stored by id only; the host rebuilds them from its saved metadata. */
+  serialize(): SavedEngine {
+    const inTurn = this.phase === 'turn' || this.phase === 'challenge'
+    const deck = [...this.deck.map((p) => p.id), ...(inTurn && this.current ? [this.current.id] : [])]
+    return {
+      settings: { ...this.settings },
+      locked: this.locked,
+      phase: this.phase === 'lobby' ? 'lobby' : this.phase === 'finished' ? 'finished' : 'game',
+      turnN: this.turnN,
+      activeId: this.activeId,
+      winnerIds: this.winnerIds,
+      deck,
+      players: this.players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        role: p.role,
+        token: p.token,
+        avatar: p.avatar,
+        pending: p.pending,
+        tokens: p.tokens,
+        photosReady: p.photosReady,
+        cards: p.cards,
+        embeddings: p.embeddings.map((e) => e.buffer.slice(e.byteOffset, e.byteOffset + e.byteLength) as ArrayBuffer),
+      })),
+    }
+  }
+
+  /**
+   * Rebuild a saved game. Everybody starts offline; a running game waits ("Waiting for players to reconnect")
+   * and continues with a fresh turn as soon as the first player is back. `lookup` turns saved photo ids into
+   * photos (null when a photo cannot be restored, such as one from a folder that is no longer open).
+   */
+  restore(saved: SavedEngine, lookup: (id: string) => Photo | null) {
+    this.settings = { ...DEFAULT_SETTINGS, ...saved.settings }
+    this.locked = saved.locked
+    this.turnN = saved.turnN
+    this.winnerIds = saved.winnerIds
+    this.players = saved.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      role: p.role,
+      token: p.token,
+      avatar: p.avatar,
+      pending: p.pending,
+      tokens: p.tokens,
+      photosReady: p.photosReady,
+      cards: p.cards,
+      embeddings: p.embeddings.map((b) => new Float32Array(b)),
+      connected: false,
+    }))
+    this.history.clear()
+    for (const p of this.players)
+      for (const c of p.cards) {
+        const photo = lookup(c.id)
+        if (photo) this.history.set(c.id, photo)
+      }
+    this.deck = saved.deck.flatMap((id) => lookup(id) ?? [])
+    this.current = null
+    this.photoReady = false
+    this.paused = false
+    this.reveal = null
+    if (saved.phase === 'lobby') {
+      this.phase = 'lobby'
+      this.activeId = null
+    } else if (saved.phase === 'finished') {
+      this.phase = 'finished'
+      this.activeId = saved.activeId
+    } else {
+      this.activeId = saved.activeId
+      this.phase = 'turn'
+      this.waiting = true
+      this.notice = 'Game restored. Waiting for players to reconnect…'
+      // somebody had already reached the target when the host went down: finish after the next turn
+      this.pendingEnd = this.seated.some((p) => p.cards.length >= this.settings.cardsToWin)
+    }
+    this.changed()
   }
 
   // ---- snapshot --------------------------------------------------------------
