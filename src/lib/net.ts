@@ -1,18 +1,43 @@
 import { Peer, type DataConnection } from 'peerjs'
 import type { ClientMsg, HostMsg } from './types'
-import { isValidClientMsg } from './validate'
+import { isValidClientMsg, isValidHostMsg } from './validate'
 import { verifyHost, type Identity } from './identity'
 
 const PREFIX = 'tpp-'
 
+/** Free public relays (Google STUN, PeerJS' community TURN). The same defaults PeerJS ships with. */
+export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+]
+
 /**
- * Optional custom signalling server: `?signal=host:port` (or `host:port/path`).
+ * Parses an extra TURN server given as `host:port` or `user:pass@host:port` (optionally with a
+ * `turn:`/`turns:` prefix). Returns null for anything that does not look like one.
+ */
+export function parseTurn(raw: string | null | undefined): RTCIceServer | null {
+  if (!raw) return null
+  const m = /^(?:(turns?):)?(?:([^:@/\s]+):([^@/\s]+)@)?([a-z0-9.-]+|\[[0-9a-f:]+\])(?::(\d{1,5}))?$/i.exec(raw.trim())
+  if (!m) return null
+  const [, scheme = 'turn', user, pass, host, port] = m
+  const urls = `${scheme.toLowerCase()}:${host}${port ? `:${port}` : ''}`
+  return user ? { urls, username: decodeURIComponent(user), credential: decodeURIComponent(pass) } : { urls }
+}
+
+/** Public relays plus an optional own TURN server: `?turn=` in the URL or VITE_TURN_URL at build time. */
+export function iceServers(search = location.search): RTCIceServer[] {
+  const extra = parseTurn(new URLSearchParams(search).get('turn') ?? (import.meta.env.VITE_TURN_URL as string | undefined))
+  return extra ? [...DEFAULT_ICE_SERVERS, extra] : DEFAULT_ICE_SERVERS
+}
+
+/**
+ * Optional custom signalling server: `?signal=host:port` (or `host:port/path`), used for local tests.
  * Default is PeerJS' free public cloud server. Only used to find each other,
  * photos never pass through it.
  */
-export function peerOptions(): Record<string, unknown> {
-  const raw = new URLSearchParams(location.search).get('signal')
-  const base = { debug: 0 }
+export function peerOptions(search = location.search): Record<string, unknown> {
+  const raw = new URLSearchParams(search).get('signal')
+  const base = { debug: 0, config: { iceServers: iceServers(search), sdpSemantics: 'unified-plan' } }
   if (!raw) return base
   const m = /^([^:/]+)(?::(\d+))?(\/.*)?$/.exec(raw)
   if (!m) return base
@@ -20,10 +45,13 @@ export function peerOptions(): Record<string, unknown> {
   return { ...base, host: m[1], port: m[2] ? Number(m[2]) : local ? 80 : 443, path: m[3] ?? '/', secure: !local }
 }
 
-/** Join URL for a room, preserving a custom signalling server. */
+/** Join URL for a room, preserving a custom signalling / TURN server. */
 export function joinLink(code: string, fp?: string): string {
-  const q = new URLSearchParams(location.search).get('signal')
-  return `${location.origin}${location.pathname}${q ? `?signal=${encodeURIComponent(q)}` : ''}#/join/${code}${fp ? `/${fp}` : ''}`
+  const here = new URLSearchParams(location.search)
+  const keep = new URLSearchParams()
+  for (const k of ['signal', 'turn']) if (here.get(k)) keep.set(k, here.get(k)!)
+  const q = keep.toString()
+  return `${location.origin}${location.pathname}${q ? `?${q}` : ''}#/join/${code}${fp ? `/${fp}` : ''}`
 }
 export const hostPeerId = (code: string) => PREFIX + code.toLowerCase()
 
@@ -51,6 +79,7 @@ export class HostNet {
     return new Promise((resolve, reject) => {
       this.onStatus('connecting')
       this.code = code
+      if (this.checker) clearInterval(this.checker)
       const peer = new Peer(hostPeerId(code), peerOptions())
       this.peer = peer
       peer.on('open', () => {
@@ -59,6 +88,11 @@ export class HostNet {
       })
       peer.on('error', (e) => {
         this.onStatus('error', e.type)
+        // a failed first attempt leaves nothing behind, so the caller can try again with a fresh Peer
+        if (!peer.open) {
+          peer.destroy()
+          if (this.checker) clearInterval(this.checker)
+        }
         reject(e)
       })
       peer.on('disconnected', () => {
@@ -134,8 +168,21 @@ export class HostNet {
 
 export type ClientStatus = 'connecting' | 'open' | 'closed'
 
+/** What ClientGame needs from the network; a fake implements it in tests. */
+export interface ClientTransport {
+  onMessage: (m: HostMsg) => void
+  onStatus: (s: ClientStatus, detail?: string) => void
+  /** called on every (re)connection so the caller can send hello */
+  onOpen: () => void
+  /** called when the host could not prove its identity; we stop for good */
+  onFail: (reason: string) => void
+  start(): void
+  send(msg: ClientMsg): void
+  destroy(): void
+}
+
 /** Client side: keeps trying to (re)connect to the host until destroyed. */
-export class ClientNet {
+export class ClientNet implements ClientTransport {
   private peer: Peer | null = null
   private dc: DataConnection | null = null
   private dead = false
@@ -191,9 +238,10 @@ export class ClientNet {
         }, 10000)
       })
       dc.on('data', async (d) => {
-        const m = d as HostMsg
+        if (!isValidHostMsg(d)) return
+        const m = d
         if (verified) return this.onMessage(m)
-        if (!m || m.t !== 'auth-proof') return
+        if (m.t !== 'auth-proof') return
         if (await verifyHost(this.code, this.fp!, nonce, m.pub, m.sig)) {
           if (verified || this.dc !== dc) return
           verified = true

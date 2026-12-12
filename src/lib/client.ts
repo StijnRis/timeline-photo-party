@@ -1,5 +1,5 @@
 import { writable, get, type Writable } from 'svelte/store'
-import { ClientNet } from './net'
+import { ClientNet, type ClientTransport } from './net'
 import type { ClientMsg, HostMsg, Role, Snapshot } from './types'
 
 export type Stage = 'connecting' | 'joining' | 'pending' | 'joined' | 'denied' | 'kicked'
@@ -24,8 +24,43 @@ export interface JoinInfo {
   avatar: string | null
 }
 
+const LAST_ROOM_KEY = 'tpp-last-room'
+const LAST_ROOM_MAX_AGE_MS = 12 * 3600_000
+
+export interface LastRoom {
+  code: string
+  fp: string
+  at: number
+}
+
+/** Remember the room this phone sits in, so the home screen can offer to go back after a closed tab. */
+export function rememberRoom(code: string, fp?: string) {
+  try {
+    localStorage.setItem(LAST_ROOM_KEY, JSON.stringify({ code, fp: fp ?? '', at: Date.now() } satisfies LastRoom))
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function forgetRoom(code?: string) {
+  try {
+    if (!code || lastRoom()?.code === code) localStorage.removeItem(LAST_ROOM_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+export function lastRoom(now = Date.now()): LastRoom | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(LAST_ROOM_KEY) ?? 'null') as LastRoom | null
+    return r && typeof r.code === 'string' && now - r.at < LAST_ROOM_MAX_AGE_MS ? r : null
+  } catch {
+    return null
+  }
+}
+
 export class ClientGame {
-  net: ClientNet
+  net: ClientTransport
   ui: Writable<ClientUi>
   onWelcome: (m: Extract<HostMsg, { t: 'welcome' }>) => void = () => {}
   onWant: (id: string) => void = () => {}
@@ -34,13 +69,14 @@ export class ClientGame {
 
   constructor(
     public code: string,
-    fp?: string,
+    private fp?: string,
+    net: ClientTransport = new ClientNet(code, fp),
   ) {
     this.tokenKey = `tpp-token-${code}`
     this.ui = writable<ClientUi>({ stage: 'connecting', online: false, reason: '', snap: null, me: null, acked: [], started: false, at: 0 })
-    this.net = new ClientNet(code, fp)
+    this.net = net
     this.net.onFail = (reason) => {
-      localStorage.removeItem(this.tokenKey)
+      this.forget()
       this.patch({ stage: 'denied', online: false, reason })
     }
     this.net.onStatus = (s) => this.patch({ online: s === 'open' })
@@ -56,6 +92,12 @@ export class ClientGame {
 
   start() {
     this.net.start()
+  }
+
+  /** drop the saved seat: the host will not take us back */
+  private forget() {
+    localStorage.removeItem(this.tokenKey)
+    forgetRoom(this.code)
   }
 
   private saveInfo(i: JoinInfo) {
@@ -110,6 +152,7 @@ export class ClientGame {
     switch (m.t) {
       case 'welcome':
         localStorage.setItem(this.tokenKey, m.token)
+        rememberRoom(this.code, this.fp)
         this.patch({ stage: 'joined', me: { id: m.playerId, role: m.role }, acked: m.have, started: m.started })
         this.onWelcome(m)
         break
@@ -117,15 +160,16 @@ export class ClientGame {
         this.patch({ stage: 'pending' })
         break
       case 'denied':
-        localStorage.removeItem(this.tokenKey)
+        this.forget()
         this.patch({ stage: 'denied', reason: m.reason })
         break
       case 'kicked':
-        localStorage.removeItem(this.tokenKey)
+        this.forget()
         this.patch({ stage: 'kicked' })
         this.net.destroy()
         break
       case 'snap':
+        if (m.snap.phase === 'finished') forgetRoom(this.code)
         this.patch({ snap: m.snap, at: performance.now() })
         break
       case 'meta-ack':

@@ -1,13 +1,14 @@
 import { writable, get, type Writable } from 'svelte/store'
 import { Engine, type Photo } from './engine'
 import { HostNet, type Conn } from './net'
-import { createIdentity } from './identity'
+import { createIdentity, identityFromPair, type Identity } from './identity'
 import { cachedAnalysis, IMAGE_RE, readMeta, resizeToJpeg, type Analysis } from './analyze'
 import { loadHuman, similarity } from './faces'
 import { matchPeople, selectPhotos, spreadSample, type Candidate } from './selection'
 import { randomId, randomRoomCode } from './format'
 import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
 import { computeStats, type PhotoStats } from './stats'
+import { clearSession, deleteMetas, loadMetas, loadThumb, saveMetas, saveSession, saveThumb, type SavedMeta, type SavedSession } from './persist'
 import { DEFAULT_SETTINGS, type ClientMsg, type LatLon, type MetaItem, type Settings, type Snapshot } from './types'
 
 export interface Reaction {
@@ -62,20 +63,7 @@ export interface LogEntry {
   msg: string
 }
 
-interface MetaPhoto {
-  id: string
-  ownerId: string
-  clientId: string
-  date: number
-  hasTime: boolean
-  gps: { lat: number; lon: number } | null
-  hash: string
-  sharp: number
-  w: number
-  h: number
-  faces: Float32Array[]
-  thumb: Blob
-}
+type MetaPhoto = SavedMeta
 
 /** A folder photo: date and place come from a cheap header read, `a` only once it was analysed in full. */
 interface LibItem {
@@ -107,13 +95,16 @@ export function toBuffer(x: unknown): ArrayBuffer | null {
 
 export class HostGame {
   engine: Engine
-  net = new HostNet()
+  net: HostNet
   ui: Writable<HostUi>
   private connByPlayer = new Map<string, Conn>()
   private playerByConn = new Map<string, string>()
   private metas: MetaPhoto[] = []
   private fetches = new Map<string, Promise<Blob>>()
-  private waiters = new Map<string, { resolve: (b: Blob) => void; reject: (e: Error) => void; ownerId: string; clientId: string; timer: ReturnType<typeof setTimeout> }>()
+  private waiters = new Map<
+    string,
+    { resolve: (b: Blob) => void; reject: (e: Error) => void; ownerId: string; clientId: string; timer: ReturnType<typeof setTimeout> }
+  >()
   private badPasswords: number[] = []
   private stale = new Set<string>()
   private liveness: ReturnType<typeof setInterval> | null = null
@@ -125,8 +116,17 @@ export class HostGame {
   private slideTimer: ReturnType<typeof setInterval> | null = null
   private raf: ReturnType<typeof setTimeout> | null = null
   private wake: { release(): Promise<void> } | null = null
+  private identity: Identity | null = null
+  /** true when the room was restored from a saved session: its old signalling registration may linger a while */
+  resumed = false
+  private saveTimer: ReturnType<typeof setTimeout> | null = null
+  private savedThumbs = new Set<string>()
 
-  constructor(public code = randomRoomCode()) {
+  constructor(
+    public code = randomRoomCode(),
+    net: HostNet = new HostNet(),
+  ) {
+    this.net = net
     this.engine = new Engine(code)
     this.engine.settings = { ...DEFAULT_SETTINGS }
     this.ui = writable<HostUi>({
@@ -153,11 +153,71 @@ export class HostGame {
     this.engine.onChange = () => this.scheduleSync()
   }
 
-  async open() {
+  /**
+   * Rebuild a game from IndexedDB: same room code and host key (so phones recognise us), the
+   * photo metadata of every phone, and the game state. Phones rejoin on their own with their saved token.
+   */
+  static async fromSaved(saved: SavedSession, net?: HostNet): Promise<HostGame> {
+    const game = new HostGame(saved.code, net)
+    game.resumed = true
+    game.identity = await identityFromPair(saved.identity)
+    game.metas = await loadMetas(saved.metaIds)
+    const byId = new Map(game.metas.map((m) => [m.id, m]))
+    // who is in which photo is not stored: match again against the saved selfies
+    const roster = saved.engine.players
+      .filter((p) => p.role === 'player' && p.embeddings.length)
+      .map((p) => ({ id: p.id, embeddings: p.embeddings.map((b) => new Float32Array(b)) }))
+    const human = roster.length ? await game.ensureFaces() : null
+    const people = (faces: Float32Array[]) => (human ? matchPeople(faces, roster, similarity, saved.engine.settings.faceThreshold) : [])
+    const thumbs = new Map<string, Blob>()
+    const wanted = [...saved.engine.deck, ...saved.engine.players.flatMap((p) => p.cards.map((c) => c.id))]
+    for (const id of wanted)
+      if (id.startsWith('lib-')) {
+        const t = await loadThumb(id)
+        if (t) thumbs.set(id, t)
+      }
+    const cardMeta = new Map(saved.engine.players.flatMap((p) => p.cards.map((c) => [c.id, c] as const)))
+    let lost = 0
+    game.engine.restore(saved.engine, (id) => {
+      const m = byId.get(id)
+      if (m) return game.photoFromMeta(m, people(m.faces))
+      const t = thumbs.get(id)
+      const c = cardMeta.get(id)
+      if (t && c) {
+        game.savedThumbs.add(id)
+        return {
+          id,
+          date: c.date,
+          hasTime: c.hasTime,
+          gps: c.gps ?? null,
+          ownerId: null,
+          faces: [],
+          people: [],
+          load: () => Promise.resolve(t),
+          thumb: () => Promise.resolve(t),
+        }
+      }
+      if (saved.engine.deck.includes(id)) lost++
+      return null
+    })
+    for (const m of game.metas) {
+      const owner = game.engine.player(m.ownerId)
+      if (owner) owner.photosReady = game.metas.filter((x) => x.ownerId === m.ownerId).length
+    }
+    if (lost) game.log('warn', `${lost} photo${lost === 1 ? '' : 's'} from the folder could not be restored. Load the folder again to add them back`)
+    game.log('info', `Game restored: ${game.engine.players.length} people, ${game.metas.length} photos. Phones will rejoin by themselves`)
+    game.sync()
+    return game
+  }
+
+  /** Connect the network callbacks to the game. `open()` does this; tests call it on a fake network. */
+  wire() {
     this.net.onStatus = (net, d) => {
       this.patch({ net, netDetail: d ?? '' })
+      if (net === 'error' && this.resumed && d === 'unavailable-id') return // retried below
       if (net === 'error') this.log('error', `Signalling server problem: ${d}`)
-      else if (net === 'connecting' && get(this.ui).net === 'ready') this.log('warn', 'Lost the signalling server, reconnecting (existing players stay connected)')
+      else if (net === 'connecting' && get(this.ui).net === 'ready')
+        this.log('warn', 'Lost the signalling server, reconnecting (existing players stay connected)')
     }
     this.net.onMessage = (c, m) => this.onMessage(c, m)
     this.net.onClose = (c) => {
@@ -169,10 +229,29 @@ export class HostGame {
         this.log('warn', `${this.engine.player(pid)?.name ?? 'A player'} disconnected`)
       }
     }
-    const identity = await createIdentity()
-    this.net.identity = identity
-    this.patch({ fp: identity.fp })
-    await this.net.open(this.code)
+  }
+
+  /** The host key phones check against the fingerprint in the join link (kept across a resume). */
+  async prepareIdentity() {
+    this.identity ??= await createIdentity()
+    this.net.identity = this.identity
+    this.patch({ fp: this.identity.fp })
+  }
+
+  async open() {
+    this.wire()
+    await this.prepareIdentity()
+    // after a reload the signalling server may still hold the old registration of this room for a minute
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.net.open(this.code)
+        break
+      } catch (e) {
+        if (!this.resumed || (e as { type?: string })?.type !== 'unavailable-id' || attempt >= 25) throw e
+        this.patch({ netDetail: 'Reclaiming the room…' })
+        await new Promise((r) => setTimeout(r, 3000))
+      }
+    }
     this.liveness = setInterval(() => this.checkLiveness(), 3000)
     this.requestWakeLock()
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && this.requestWakeLock())
@@ -189,6 +268,7 @@ export class HostGame {
   destroy() {
     this.abortIndex = true
     if (this.liveness) clearInterval(this.liveness)
+    if (this.saveTimer) clearTimeout(this.saveTimer)
     this.engine.destroy()
     this.net.destroy()
     this.wake?.release().catch(() => {})
@@ -215,6 +295,7 @@ export class HostGame {
     // only to peers that joined (passed hello and any password); never include the password
     this.net.broadcast({ t: 'snap', snap: publicSnapshot(snap) }, (c) => this.playerByConn.has(c.id))
     this.syncUrls()
+    this.saveSoon()
   }
 
   private shownId: string | null = null
@@ -251,6 +332,39 @@ export class HostGame {
     p.then((u) => this.ui.update((s) => ({ ...s, urls: { ...s.urls, [id]: u } }))).catch(() => this.thumbCache.delete(id))
   }
 
+  // ---- crash recovery ----------------------------------------------------------
+  private saveSoon() {
+    if (this.saveTimer) return
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null
+      void this.save()
+    }, 1500)
+  }
+
+  private async save() {
+    const e = this.engine
+    if (!this.identity) return
+    if (e.phase === 'finished') return clearSession()
+    if (e.phase === 'lobby' && !e.players.length) return
+    // folder photos on a timeline cannot be reopened after a reload: keep their previews
+    for (const p of e.players)
+      for (const c of p.cards)
+        if (c.id.startsWith('lib-') && !this.savedThumbs.has(c.id)) {
+          this.savedThumbs.add(c.id)
+          const photo = e.history.get(c.id)
+          void photo?.thumb?.().then(
+            (b) => saveThumb(c.id, b),
+            () => this.savedThumbs.delete(c.id),
+          )
+        }
+    await saveSession({ v: 1, at: Date.now(), code: this.code, identity: this.identity.pair, engine: e.serialize(), metaIds: this.metas.map((m) => m.id) })
+  }
+
+  /** Forget the saved game (the host chose to start fresh). */
+  static discardSaved() {
+    return clearSession()
+  }
+
   // ---- settings & moderation ---------------------------------------------------
   setSettings(patch: Partial<Settings>) {
     Object.assign(this.engine.settings, patch)
@@ -279,7 +393,9 @@ export class HostGame {
     conn?.send({ t: 'kicked' })
     setTimeout(() => conn?.close(), 200)
     this.engine.removePlayer(id)
+    const dropped = this.metas.filter((m) => m.ownerId === id).map((m) => m.id)
     this.metas = this.metas.filter((m) => m.ownerId !== id)
+    void deleteMetas(dropped)
     this.statsSoon()
     this.sync()
   }
@@ -319,7 +435,10 @@ export class HostGame {
     const e = this.engine
     switch (msg.t) {
       case 'faces':
-        player.embeddings = msg.embeddings.slice(0, 6).flatMap((b) => { const x = toBuffer(b); return x ? [new Float32Array(x)] : [] })
+        player.embeddings = msg.embeddings.slice(0, 6).flatMap((b) => {
+          const x = toBuffer(b)
+          return x ? [new Float32Array(x)] : []
+        })
         this.log('info', `${player.name}: ${player.embeddings.length} face scan(s) received`)
         void this.ensureFaces().then(() => this.statsSoon())
         break
@@ -427,16 +546,27 @@ export class HostGame {
   private onMeta(ownerId: string, items: MetaItem[]) {
     const owner = this.engine.player(ownerId)
     if (!owner || this.engine.locked || !Array.isArray(items)) return
-    const have = new Set(this.metas.filter((m) => m.ownerId === ownerId).map((m) => m.clientId))
+    const mine = new Map(this.metas.filter((m) => m.ownerId === ownerId).map((m) => [m.clientId, m]))
+    const have = new Set(mine.keys())
     const acked: string[] = []
+    const added: MetaPhoto[] = []
     for (const it of items.slice(0, 200)) {
       if (!it || typeof it.id !== 'string' || !isFinite(it.date)) continue
       acked.push(it.id)
-      if (have.has(it.id) || have.size >= MAX_PHOTOS_PER_PLAYER) continue
+      const known = mine.get(it.id)
+      if (known) {
+        // a phone shares locations later when the host switches to a map mode
+        if (!known.gps && it.gps) {
+          known.gps = it.gps
+          added.push(known)
+        }
+        continue
+      }
+      if (have.size >= MAX_PHOTOS_PER_PLAYER) continue
       const thumb = toBuffer(it.thumb)
       if (!thumb || thumb.byteLength > 120_000) continue
       have.add(it.id)
-      this.metas.push({
+      const meta: MetaPhoto = {
         id: `${ownerId}-${it.id}`,
         ownerId,
         clientId: it.id,
@@ -447,10 +577,17 @@ export class HostGame {
         sharp: Number(it.sharp) || 0,
         w: Number(it.w) || 0,
         h: Number(it.h) || 0,
-        faces: (it.faces ?? []).slice(0, 12).flatMap((b) => { const x = toBuffer(b); return x ? [new Float32Array(x)] : [] }),
+        faces: (it.faces ?? []).slice(0, 12).flatMap((b) => {
+          const x = toBuffer(b)
+          return x ? [new Float32Array(x)] : []
+        }),
         thumb: new Blob([thumb], { type: 'image/jpeg' }),
-      })
+      }
+      this.metas.push(meta)
+      mine.set(it.id, meta)
+      added.push(meta)
     }
+    if (added.length) void saveMetas(added)
     owner.photosReady = have.size
     this.connByPlayer.get(ownerId)?.send({ t: 'meta-ack', ids: acked })
     this.statsSoon()
@@ -489,7 +626,8 @@ export class HostGame {
     clearTimeout(w.timer)
     this.waiters.delete(key)
     const buf = toBuffer(data)
-    if (!buf || buf.byteLength < 100 || buf.byteLength > 8_000_000) return w.reject(new Error(`received an invalid photo (${Object.prototype.toString.call(data)}, ${buf?.byteLength ?? 0} bytes)`))
+    if (!buf || buf.byteLength < 100 || buf.byteLength > 8_000_000)
+      return w.reject(new Error(`received an invalid photo (${Object.prototype.toString.call(data)}, ${buf?.byteLength ?? 0} bytes)`))
     w.resolve(new Blob([buf], { type: 'image/jpeg' }))
   }
 
@@ -598,7 +736,7 @@ export class HostGame {
   private async analyseSubset(faces: boolean) {
     const e = this.engine
     const allow = e.settings.allowFileDates
-    const needGps = !e.usesTimeline
+    const needGps = e.rules.needsGps
     const usable = this.library.filter((it) => dateOf(it, allow) != null && (!needGps || it.gps))
     const picked = spreadSample(
       usable.map((it) => ({ it, date: dateOf(it, allow), gps: it.gps })),
@@ -678,7 +816,8 @@ export class HostGame {
     try {
       const seated = e.players.filter((p) => p.role === 'player' && !p.pending)
       if (!seated.length) return this.fail('Wait for at least one player to join.')
-      const h = await this.ensureFaces()
+      // nobody has a selfie: nothing to match against, so do not download the face models at all
+      const h = seated.some((p) => p.embeddings.length) ? await this.ensureFaces() : null
       // the folder scan stops here: what it has read so far is what we pick from
       this.abortIndex = true
       await this.scan
@@ -688,7 +827,7 @@ export class HostGame {
       const people = (faces: Float32Array[]) => (h ? matchPeople(faces, roster, similarity, thr) : [])
 
       // map modes need a location: photos without GPS metadata cannot be played
-      const needGps = !e.usesTimeline
+      const needGps = e.rules.needsGps
       const makers = new Map<string, () => Photo>()
       const cands: Candidate[] = []
       const totalFound = this.metas.length + this.library.length
@@ -696,18 +835,7 @@ export class HostGame {
         if (!e.player(m.ownerId) || (needGps && !m.gps)) continue
         const ppl = people(m.faces)
         cands.push({ id: m.id, date: m.date, gps: m.gps, hash: m.hash, sharp: m.sharp, w: m.w, h: m.h, people: ppl, owner: m.ownerId })
-        makers.set(m.id, () => ({
-          id: m.id,
-          clientId: m.clientId,
-          date: m.date,
-          hasTime: m.hasTime,
-          gps: m.gps,
-          ownerId: m.ownerId,
-          faces: m.faces,
-          people: ppl,
-          load: () => this.fetchFromPhone(m.ownerId, m.clientId),
-          thumb: async () => m.thumb,
-        }))
+        makers.set(m.id, () => this.photoFromMeta(m, ppl))
       }
       this.library.forEach((it, i) => {
         const a = it.a
@@ -734,7 +862,8 @@ export class HostGame {
           thumb: () => resizeToJpeg(it.file, 320, 0.7),
         }))
       })
-      if (!cands.length && needGps && totalFound) return this.fail(`None of the ${totalFound} photos has a location (GPS). Switch to timeline mode or use photos with location tags.`)
+      if (!cands.length && needGps && totalFound)
+        return this.fail(`None of the ${totalFound} photos has a location (GPS). Switch to timeline mode or use photos with location tags.`)
       if (!cands.length) return this.fail('No photos yet. Load a photo folder or let players share photos.')
       const owners = new Set(cands.map((c) => c.owner)).size
       const count = e.settings.deckSize
@@ -747,13 +876,35 @@ export class HostGame {
       const deck = chosen.map((c) => makers.get(c.id)!())
       e.deck = []
       e.addToDeck(deck)
-      this.log('info', `Deck ready: ${deck.length} photos picked from ${cands.length} shared (${deck.filter((d) => d.ownerId).length} on phones, ${deck.filter((d) => !d.ownerId).length} from the folder)`)
-      if (!e.start()) return this.fail(`Not enough usable photos (${deck.length}). Need at least ${seated.length * (e.versus ? 0 : e.settings.startingCards) + 1}${needGps ? ' with a location' : ''}. Photos without a date, tiny, blurry or duplicate ones are skipped.`)
+      this.log(
+        'info',
+        `Deck ready: ${deck.length} photos picked from ${cands.length} shared (${deck.filter((d) => d.ownerId).length} on phones, ${deck.filter((d) => !d.ownerId).length} from the folder)`,
+      )
+      if (!e.start())
+        return this.fail(
+          `Not enough usable photos (${deck.length}). Need at least ${seated.length * e.rules.startingCards(e.settings) + 1}${needGps ? ' with a location' : ''}. Photos without a date, tiny, blurry or duplicate ones are skipped.`,
+        )
       this.sync()
       return true
     } finally {
       this.endPrep()
       this.patch({ starting: false })
+    }
+  }
+
+  /** A deck photo that lives on a phone: metadata and preview are here, the full image is fetched when it is played. */
+  private photoFromMeta(m: MetaPhoto, people: string[]): Photo {
+    return {
+      id: m.id,
+      clientId: m.clientId,
+      date: m.date,
+      hasTime: m.hasTime,
+      gps: m.gps,
+      ownerId: m.ownerId,
+      faces: m.faces,
+      people,
+      load: () => this.fetchFromPhone(m.ownerId, m.clientId),
+      thumb: async () => m.thumb,
     }
   }
 

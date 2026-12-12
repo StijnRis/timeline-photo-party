@@ -63,7 +63,12 @@ const NEAR_M = 100
  * `seed` are items that are already chosen. The result is in pick order, so any prefix
  * is spread out too.
  */
-export function spreadSample<T extends { date: number | null; gps?: LatLon | null }>(items: T[], count: number, rng: () => number = Math.random, seed: T[] = []): T[] {
+export function spreadSample<T extends { date: number | null; gps?: LatLon | null }>(
+  items: T[],
+  count: number,
+  rng: () => number = Math.random,
+  seed: T[] = [],
+): T[] {
   const n = items.length
   if (count <= 0 || !n) return []
   if (n <= count) return items.slice()

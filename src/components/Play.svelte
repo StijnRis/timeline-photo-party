@@ -24,8 +24,16 @@
   let avatar = $state<string | null>(null)
   let selfieBusy = $state(false)
   let selfieNote = $state('')
-  let faceModel = $state<boolean | null>(null)
   let tab = $state<'photos' | 'game'>('photos')
+
+  // after a while without a connection, explain the usual causes instead of spinning forever
+  let slow = $state(false)
+  $effect(() => {
+    const waiting = $ui.stage === 'connecting' || ($ui.stage === 'joining' && !$ui.online)
+    if (!waiting) return void (slow = false)
+    const t = setTimeout(() => (slow = true), 15000)
+    return () => clearTimeout(t)
+  })
 
   let skipFaces = $state(false)
   const filled = $derived(selfies.filter((s) => s).length)
@@ -82,7 +90,6 @@
       if (slot === 0 || !avatar) avatar = await avatarFrom(bmp, 96)
       bmp.close()
       const h = await loadHuman((s) => (selfieNote = s))
-      faceModel = !!h
       if (!h) {
         selfies[slot] = { url: preview, emb: null, ok: true }
         selfieNote = 'Face recognition is not available on this device, you can still play.'
@@ -117,6 +124,14 @@
       <div style="font-size:3rem">📡</div>
       <h2>{$ui.online ? 'Joining…' : `Looking for room ${code}…`}</h2>
       <p class="muted">If this takes long, check the code and that the host screen is open.</p>
+      {#if slow}
+        <div class="panel col" style="text-align:left;font-size:.9rem">
+          <b>Still no connection?</b>
+          <span>Check that the host screen is still open and shows this code.</span>
+          <span>Guest or public Wi-Fi often blocks phones from reaching each other. Join the same Wi-Fi as the host, or switch to mobile data.</span>
+          <button type="button" class="small" onclick={() => location.reload()}>Try again</button>
+        </div>
+      {/if}
       <a href="#/">Back</a>
     </div>
   {:else if $ui.stage === 'denied' || $ui.stage === 'kicked'}
@@ -147,7 +162,8 @@
           <div class="col">
             <b>Add up to 3 selfies <span class="muted" style="font-weight:400">(optional)</span></b>
             <div class="muted" style="font-size:.85rem">
-              We use them to recognise you in photos, so you can get photos you’re in (or never get them). You can join with 0, 1, 2 or 3 selfies; three different ones make it much more reliable.
+              We use them to recognise you in photos, so you can get photos you’re in (or never get them). You can join with 0, 1, 2 or 3 selfies; three
+              different ones make it much more reliable.
             </div>
             <div class="row" style="gap:.6rem;flex-wrap:nowrap">
               {#each selfies as s, i}
@@ -158,7 +174,9 @@
                 </label>
               {/each}
             </div>
-            {#if nextSlot >= 0}<div style="color:var(--yellow)">{taken === 0 ? 'Optional: ' : ''}Selfie {nextSlot + 1}: {SELFIE_STEPS[nextSlot]}. Tap the highlighted frame.</div>{:else}<div style="color:var(--green)">✓ All three done. Tap a frame to retake one.</div>{/if}
+            {#if nextSlot >= 0}<div style="color:var(--yellow)">
+                {taken === 0 ? 'Optional: ' : ''}Selfie {nextSlot + 1}: {SELFIE_STEPS[nextSlot]}. Tap the highlighted frame.
+              </div>{:else}<div style="color:var(--green)">✓ All three done. Tap a frame to retake one.</div>{/if}
             {#if selfieNote}<div class="muted" style="font-size:.85rem">{selfieNote}</div>{/if}
             {#if hadFailure && !skipFaces && filled >= 1}
               <button type="button" class="ghost small" onclick={() => (skipFaces = true)}>Face not found? Continue without face recognition</button>
@@ -196,10 +214,41 @@
 </div>
 
 <style>
-  .selfie { position: relative; flex: 1; aspect-ratio: 1; border-radius: 16px; border: 2px dashed var(--line); display: grid; place-items: center; overflow: hidden; cursor: pointer; font-size: 2rem; background: var(--bg2); }
-  .selfie img { width: 100%; height: 100%; object-fit: cover; }
-  .selfie.ok { border: 3px solid var(--green); }
-  .selfie.bad { border: 3px solid var(--red); }
-  .selfie.next { border-color: var(--yellow); box-shadow: 0 0 0 3px color-mix(in srgb, var(--yellow) 35%, transparent); }
-  .selfie small { position: absolute; top: 4px; left: 8px; font-size: .8rem; font-weight: 800; color: #fff; text-shadow: 0 1px 3px #000; }
+  .selfie {
+    position: relative;
+    flex: 1;
+    aspect-ratio: 1;
+    border-radius: 16px;
+    border: 2px dashed var(--line);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    cursor: pointer;
+    font-size: 2rem;
+    background: var(--bg2);
+  }
+  .selfie img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .selfie.ok {
+    border: 3px solid var(--green);
+  }
+  .selfie.bad {
+    border: 3px solid var(--red);
+  }
+  .selfie.next {
+    border-color: var(--yellow);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--yellow) 35%, transparent);
+  }
+  .selfie small {
+    position: absolute;
+    top: 4px;
+    left: 8px;
+    font-size: 0.8rem;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 3px #000;
+  }
 </style>

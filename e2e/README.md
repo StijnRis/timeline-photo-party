@@ -4,6 +4,8 @@ Drives real browsers: one host screen, four phones and a spectator, through a wh
 analysis on the phones, folder indexing on the host, smart selection, fetching full photos from phones on demand,
 pause/resume, challenges, a phone reloading mid-game, and the "solo player offline at start" regression).
 
+The script starts a throw-away local signalling server (dev dependency `peer`), so it needs no internet for pairing.
+
 ```bash
 npm i --no-save playwright && npx playwright install chromium   # once
 node e2e/run.cjs                                                 # E2E_PHOTOS=25 E2E_LIB=100 by default

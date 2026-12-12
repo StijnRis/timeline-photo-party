@@ -1,0 +1,203 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('./faces', () => ({
+  loadHuman: async () => null,
+  similarity: () => 0,
+  detectFaces: async () => [],
+  averageEmbedding: () => null,
+  facesAvailable: () => false,
+}))
+
+import { forgetRoom, lastRoom, rememberRoom } from './client'
+import { HostGame } from './host'
+import { FakeHostNet, flush, memoryStorage, meta, Phone } from './testkit'
+import type { ClientMsg, Snapshot } from './types'
+
+let host: HostGame
+
+function setup(settings: Parameters<HostGame['setSettings']>[0] = {}) {
+  host = new HostGame('ABC123', new FakeHostNet())
+  host.wire()
+  host.setSettings({ requireApproval: false, ...settings })
+}
+
+const snapOf = (p: Phone): Snapshot | null => p.game.snapshot
+
+beforeEach(() => {
+  vi.stubGlobal('localStorage', memoryStorage())
+})
+
+describe('joining', () => {
+  it('welcomes a player, hands out a token and broadcasts the snapshot', async () => {
+    setup()
+    const a = new Phone(host, 'c1')
+    a.game.start()
+    a.game.join({ name: 'Ann', role: 'player', password: '', avatar: null })
+    await flush()
+    const welcome = a.received.find((m) => m.t === 'welcome')
+    expect(welcome).toMatchObject({ t: 'welcome', role: 'player', started: false })
+    expect(localStorage.getItem('tpp-token-ABC123')).toBeTruthy()
+    expect(snapOf(a)?.players.map((p) => p.name)).toEqual(['Ann'])
+    host.destroy()
+  })
+
+  it('never puts the room password in a snapshot', async () => {
+    setup({ password: 'secret' })
+    const a = new Phone(host, 'c1')
+    a.game.start()
+    a.game.join({ name: 'Ann', role: 'player', password: 'secret', avatar: null })
+    await flush()
+    expect(JSON.stringify(a.received)).not.toContain('secret')
+    host.destroy()
+  })
+
+  it('denies a wrong password and keeps the phone out', async () => {
+    setup({ password: 'secret' })
+    const a = new Phone(host, 'c1')
+    a.game.start()
+    a.game.join({ name: 'Ann', role: 'player', password: 'nope', avatar: null })
+    await flush()
+    expect(a.received.some((m) => m.t === 'denied')).toBe(true)
+    expect(host.engine.players).toHaveLength(0)
+    host.destroy()
+  })
+
+  it('holds a player in "pending" until the host approves', async () => {
+    setup({ requireApproval: true })
+    const a = new Phone(host, 'c1')
+    a.game.start()
+    a.game.join({ name: 'Ann', role: 'player', password: '', avatar: null })
+    await flush()
+    expect(a.received.some((m) => m.t === 'pending')).toBe(true)
+    expect(a.received.some((m) => m.t === 'welcome')).toBe(false)
+    host.approve(host.engine.players[0].id, true)
+    await flush()
+    expect(a.received.some((m) => m.t === 'welcome')).toBe(true)
+    host.destroy()
+  })
+
+  it('ignores messages from a connection that never said hello', async () => {
+    setup()
+    const a = new Phone(host, 'c1')
+    a.game.start()
+    a.send({ t: 'place', slot: 0 })
+    a.send({ t: 'meta', items: [meta(0, 1)] })
+    await flush()
+    expect(host.engine.players).toHaveLength(0)
+    expect(a.received.some((m) => m.t === 'meta-ack')).toBe(false)
+    host.destroy()
+  })
+
+  it('rebinds a reconnecting phone to its seat using the saved token', async () => {
+    setup()
+    const a = new Phone(host, 'c1')
+    a.game.start()
+    a.game.join({ name: 'Ann', role: 'player', password: '', avatar: null })
+    await flush()
+    const id = host.engine.players[0].id
+    a.destroy()
+    expect(host.engine.player(id)?.connected).toBe(false)
+    // same browser storage, new connection: it joins by itself and takes the same seat back
+    const again = new Phone(host, 'c2')
+    again.game.start()
+    await flush()
+    expect(host.engine.players).toHaveLength(1)
+    expect(host.engine.player(id)?.connected).toBe(true)
+    expect(again.received.some((m) => m.t === 'welcome')).toBe(true)
+    host.destroy()
+  })
+
+  it('remembers the room for the home screen and forgets it once the game finished', async () => {
+    setup()
+    const a = new Phone(host, 'c1')
+    a.game.start()
+    a.game.join({ name: 'Ann', role: 'player', password: '', avatar: null })
+    await flush()
+    expect(lastRoom()?.code).toBe('ABC123')
+    forgetRoom('ABC123')
+    expect(lastRoom()).toBeNull()
+    rememberRoom('ZZZ999', 'fp')
+    expect(lastRoom(Date.now() + 13 * 3600_000)).toBeNull()
+    host.destroy()
+  })
+})
+
+describe('a whole round over the wire', () => {
+  async function twoPlayers() {
+    setup({ startingCards: 1, cardsToWin: 3, turnSeconds: 30, tokens: 1 })
+    const phones = [new Phone(host, 'c1'), new Phone(host, 'c2')]
+    // each phone has its own storage key space: use distinct names, tokens are per room code and per browser
+    for (const [i, p] of phones.entries()) {
+      p.game.start()
+      p.game.join({ name: i ? 'Bob' : 'Ann', role: 'player', password: '', avatar: null })
+      await flush()
+      localStorage.removeItem('tpp-token-ABC123') // the second phone is a different browser
+      p.game.onWant = (id) => p.send({ t: 'photo-data', id, data: new Uint8Array(400).buffer })
+      p.game.net.send({ t: 'meta', items: Array.from({ length: 12 }, (_, k) => meta(k, i)) })
+    }
+    await flush()
+    return phones
+  }
+
+  it('acknowledges photo metadata and counts it per player', async () => {
+    const [a] = await twoPlayers()
+    expect(a.received.find((m) => m.t === 'meta-ack')).toBeTruthy()
+    expect(host.engine.players.map((p) => p.photosReady)).toEqual([12, 12])
+    host.destroy()
+  })
+
+  it('starts, fetches the photo from its owner, and lets the active player place it', async () => {
+    const phones = await twoPlayers()
+    expect(await host.startGame()).toBe(true)
+    await flush()
+    await flush()
+    const snap = snapOf(phones[0])!
+    expect(snap.phase).toBe('turn')
+    expect(snap.locked).toBe(true)
+    // the host asked an owner's phone for the full photo and the turn began once it arrived
+    expect(phones.flatMap((p) => p.received).some((m) => m.t === 'want')).toBe(true)
+    expect(host.engine.photoReady).toBe(true)
+    const active = host.engine.active!
+    const phone = phones[host.engine.players.indexOf(active)]
+    // only the active player's placement counts
+    const other = phones.find((p) => p !== phone)!
+    other.send({ t: 'place', slot: 0 })
+    expect(host.engine.slot).toBeNull()
+    phone.send({ t: 'place', slot: 0 })
+    phone.send({ t: 'lock' })
+    await flush()
+    expect(['challenge', 'reveal']).toContain(snapOf(phone)!.phase)
+    host.destroy()
+  })
+
+  it('reports a phone that no longer has the photo instead of hanging', async () => {
+    const phones = await twoPlayers()
+    for (const p of phones) p.game.onWant = (id) => p.send({ t: 'photo-missing', id })
+    await host.startGame()
+    for (let i = 0; i < 3; i++) await flush()
+    expect(host.engine.loadError ?? host.engine.notice).toBeTruthy()
+    host.destroy()
+  })
+
+  it('fills in locations later when the host switches to a map mode', async () => {
+    const [a] = await twoPlayers()
+    const item = { ...meta(20, 0), id: 'late', gps: null }
+    a.send({ t: 'meta', items: [item] })
+    await flush()
+    const stored = () => (host as unknown as { metas: { clientId: string; gps: unknown }[] }).metas.find((m) => m.clientId === 'late')
+    expect(stored()?.gps).toBeNull()
+    a.send({ t: 'meta', items: [{ ...item, gps: { lat: 48.85, lon: 2.35 } }] })
+    await flush()
+    expect(stored()?.gps).toEqual({ lat: 48.85, lon: 2.35 })
+    host.destroy()
+  })
+
+  it('drops malformed messages without touching the game', async () => {
+    const [a] = await twoPlayers()
+    const before = JSON.stringify(host.engine.snapshot())
+    host.net.onMessage(a.conn, { t: 'place', slot: 'x' } as unknown as ClientMsg)
+    host.net.onMessage(a.conn, { t: 'nope' } as unknown as ClientMsg)
+    expect(JSON.stringify(host.engine.snapshot())).toBe(before)
+    host.destroy()
+  })
+})

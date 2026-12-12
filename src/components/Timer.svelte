@@ -22,8 +22,24 @@
 {/if}
 
 <style>
-  .timer { display: inline-flex; flex-direction: column; gap: 4px; min-width: 64px; text-align: center; }
-  b { font-size: 2rem; font-variant-numeric: tabular-nums; }
-  .low b { color: var(--red); animation: pulse .5s infinite alternate; }
-  @keyframes pulse { to { transform: scale(1.15); } }
+  .timer {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 64px;
+    text-align: center;
+  }
+  b {
+    font-size: 2rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .low b {
+    color: var(--red);
+    animation: pulse 0.5s infinite alternate;
+  }
+  @keyframes pulse {
+    to {
+      transform: scale(1.15);
+    }
+  }
 </style>

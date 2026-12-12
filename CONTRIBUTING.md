@@ -9,24 +9,25 @@ npm ci
 npm run dev
 ```
 
-To test with phones without internet, run `npm run signal` and open the app with `?signal=<host>:9000` (see the README).
-
 ## Before opening a PR
 
 ```bash
+npm run lint    # ESLint
+npm run format  # Prettier (CI runs format:check)
 npm run check   # type-check
-npm test        # unit tests (game engine, photo selection, validation, identity)
+npm test        # unit tests (game engine, host/phone flow, photo selection, validation, identity)
 npm run build
 ```
 
-CI runs the same three steps.
+CI runs the same steps (with coverage).
 
 ## Guidelines
 
-- Keep game rules in `src/lib/engine.ts` and cover changes with tests in `engine.test.ts`.
+- Keep shared game flow in `src/lib/engine.ts`, rules that differ per game mode in `src/lib/modes/`, and cover changes with tests.
+- A new wire message needs an entry in both validator tables in `src/lib/validate.ts` (the compiler enforces it).
 - Treat everything a phone sends to the host as untrusted: validate it in `src/lib/validate.ts`.
 - Never send original photos, EXIF or GPS data; photos are re-encoded on the phone.
-- No new servers or telemetry. Photos must stay peer to peer.
+- No new servers, paid services or telemetry. The project must stay free to run, with nothing to host. Photos must stay peer to peer.
 - Small, focused commits with descriptive messages; branch from `main`.
 
 ## Reporting security issues

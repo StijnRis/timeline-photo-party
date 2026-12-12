@@ -1,0 +1,8 @@
+dist
+node_modules
+public/models
+package-lock.json
+docs
+e2e/out
+*.md
+coverage

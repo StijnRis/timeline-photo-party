@@ -66,16 +66,26 @@ Photos from WhatsApp/Instagram usually lack a date: pick from the camera roll, e
 ## Privacy and abuse
 
 - Photos go phone → presenter over encrypted WebRTC data channels. Nothing is stored on a server.
-- The signalling server (PeerJS cloud by default) only helps devices find each other and sees no photos.
+- Phones send the presenter a photo's date, size, sharpness, face embeddings (numbers, not pictures) and a tiny preview up front. The full photo is sent only when it is played, resized and re-encoded, which removes the original EXIF data and GPS from the file.
+- **Map modes need the location.** The photo's location is then sent to the presenter as plain coordinates, because the guesses must be checked, and it is shown on the big screen after each round. In timeline mode the location is never sent. If the host switches to a map mode later, phones send the locations of photos they already shared at that moment. The phone explains this in the *What leaves your phone?* box.
+- The signalling server (PeerJS cloud by default) only helps devices find each other and sees no photos. Map tiles come from OpenStreetMap.
 - Room codes are 6 random characters. The host sees every join request and can approve, decline or kick. Optional room password. Players can't join once the game has started (they can still spectate).
 
-## Offline / own signalling server
+## Free to run
 
-```bash
-npm run signal        # starts a PeerJS signalling server on :9000
-```
+Everything runs on free services: GitHub Pages for the site, the public PeerJS signalling server, Google's public STUN server and PeerJS' public TURN relay. There is nothing to host. The `?signal=host:port` URL option exists for tests only.
 
-Then open the app with `?signal=<host>:9000`, e.g. `http://192.168.1.20:5173/?signal=192.168.1.20:9000#/host`. The QR code keeps this parameter. WebRTC on the same Wi-Fi works without internet. On some corporate / guest networks WebRTC may need a TURN server, which is not included.
+## Connection problems
+
+WebRTC works on most home networks. If phones cannot reach the host (guest Wi-Fi with client isolation, strict corporate networks) the traffic falls back to the public TURN relay that PeerJS ships. If even that is blocked, join the same Wi-Fi as the host or use mobile data. A phone that cannot connect for 15 seconds shows this advice. You can add your own TURN server with `?turn=host:port` or `?turn=user:pass@host:port` on the host URL. The QR code keeps it, so phones use it too. For a build, set `VITE_TURN_URL` the same way.
+
+## Crash recovery
+
+The presenter saves the room (code, host key, players, photo metadata, deck and cards) in the browser's IndexedDB. After a reload, a crash or a sleeping laptop, `#/host` offers **Continue this game**. Phones rejoin by themselves with the token they stored (and the home screen offers *Back to room* after a closed tab). Photos that live on phones are fetched again when played; photos from a loaded folder can't be reopened, so load the folder again (their previews on the timelines are kept). A saved game expires after 12 hours.
+
+## Install and offline
+
+The site is a PWA: it can be added to the home screen and opens without a connection after the first visit (the face models are cached the first time they are used). Playing still needs the network. New deploys are picked up on the next load.
 
 ## When something goes wrong
 
@@ -85,8 +95,8 @@ The presenter never sits silently on a spinner: a photo that cannot be fetched s
 
 ```
 src/components/   Svelte UI (Home, Host*, Play, Controller, Timeline, ...)
-src/lib/          engine (game rules), selection, analysis, networking, validation, tests
-scripts/          copy-models.mjs (face models), signal.mjs (local PeerJS server)
+src/lib/          engine (turns, timers), modes/ (rules per game mode), selection, analysis, networking, validation, persistence, tests
+scripts/          copy-models.mjs (face models)
 docs/             README screenshots
 ```
 
@@ -98,18 +108,21 @@ Requires Node.js 22+.
 ```bash
 npm install
 npm run dev      # copies the face models to public/models and starts Vite
-npm test         # unit tests: engine (incl. 8-player / 1000-photo stress games), selection, stats
+npm test         # unit tests: engine (incl. 8-player / 1000-photo stress games), host/phone message flow, restore, selection, stats
+npm run test:coverage
 node e2e/run.cjs # full browser test with several phones, see e2e/README.md
 npm run check    # type-check Svelte + TypeScript
+npm run lint     # ESLint
+npm run format   # Prettier (format:check in CI)
 npm run build
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). CI (`ci.yml`) runs type-check, tests and build on every PR. Deployed by `.github/workflows/deploy.yml` on every push to `main`.
+See [CONTRIBUTING.md](CONTRIBUTING.md). CI (`ci.yml`) runs lint, format check, type-check, tests with coverage and build on every push and PR. Deployed by `.github/workflows/deploy.yml` on every push to `main`.
 **One-time setup:** in the repository go to *Settings → Pages → Build and deployment → Source* and choose **GitHub Actions**.
 
 ## Known limits
 
-- Presenter should be a Chromium/Firefox/Safari desktop browser. A page reload on the presenter ends the game (phones keep their seat and reconnect automatically, the presenter's state is not persisted).
+- Presenter should be a Chromium/Firefox/Safari desktop browser. After a reload the game can be continued (see Crash recovery); a running turn restarts with a new photo and lightning rounds start over.
 - HEIC files can't be decoded by desktop browsers; those are skipped (iPhones convert to JPEG when picking from the camera roll).
 - Fully offline pairing without any signalling server (scanning WebRTC offers by QR code) is not implemented.
 

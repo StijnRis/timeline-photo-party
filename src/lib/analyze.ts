@@ -83,7 +83,8 @@ export function sharpness(bitmap: ImageBitmap): number {
 export async function readGps(file: Blob): Promise<{ lat: number; lon: number } | null> {
   try {
     const g = await exifr.gps(file)
-    if (g && Number.isFinite(g.latitude) && Number.isFinite(g.longitude) && !(g.latitude === 0 && g.longitude === 0)) return { lat: g.latitude, lon: g.longitude }
+    if (g && Number.isFinite(g.latitude) && Number.isFinite(g.longitude) && !(g.latitude === 0 && g.longitude === 0))
+      return { lat: g.latitude, lon: g.longitude }
   } catch {
     /* no gps */
   }
@@ -99,7 +100,10 @@ export interface FileMeta {
 /** Date and GPS in one cheap read of the file header (no image decoding). */
 export async function readMeta(file: Blob): Promise<FileMeta> {
   try {
-    const t = await exifr.parse(file, { gps: true, pick: ['DateTimeOriginal', 'CreateDate', 'GPSLatitude', 'GPSLongitude', 'GPSLatitudeRef', 'GPSLongitudeRef'] })
+    const t = await exifr.parse(file, {
+      gps: true,
+      pick: ['DateTimeOriginal', 'CreateDate', 'GPSLatitude', 'GPSLongitude', 'GPSLatitudeRef', 'GPSLongitudeRef'],
+    })
     const d: Date | undefined = t?.DateTimeOriginal ?? t?.CreateDate
     const date = d instanceof Date && !isNaN(d.getTime()) && d.getFullYear() > 1990 ? d.getTime() : null
     const ok = Number.isFinite(t?.latitude) && Number.isFinite(t?.longitude) && !(t.latitude === 0 && t.longitude === 0)

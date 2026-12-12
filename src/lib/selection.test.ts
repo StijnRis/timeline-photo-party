@@ -8,7 +8,7 @@ function cand(monthIdx: number, o: Partial<Candidate> = {}): Candidate {
   return {
     id: `c${n}`,
     date: 1_500_000_000_000 + monthIdx * MONTH + n * 100_000,
-    hash: n.toString(16).padStart(4, '0') + '0123456789ab'.slice(0, 12).split('').reverse().join('') ,
+    hash: n.toString(16).padStart(4, '0') + '0123456789ab'.slice(0, 12).split('').reverse().join(''),
     sharp: 100,
     w: 1920,
     h: 1080,
@@ -18,7 +18,7 @@ function cand(monthIdx: number, o: Partial<Candidate> = {}): Candidate {
 }
 // distinct hashes so nothing is flagged as duplicate
 function distinct(i: number): string {
-  return (BigInt('0x9e3779b97f4a7c15') * BigInt(i + 1) & BigInt('0xffffffffffffffff')).toString(16).padStart(16, '0')
+  return ((BigInt('0x9e3779b97f4a7c15') * BigInt(i + 1)) & BigInt('0xffffffffffffffff')).toString(16).padStart(16, '0')
 }
 function make(monthIdx: number, o: Partial<Candidate> = {}) {
   const c = cand(monthIdx, o)
@@ -60,10 +60,7 @@ describe('selectPhotos', () => {
     expect(months.size).toBeGreaterThanOrEqual(8)
   })
   it('covers every known person', () => {
-    const items = [
-      ...Array.from({ length: 40 }, (_, i) => make(i % 10, { people: ['a'] })),
-      ...Array.from({ length: 5 }, (_, i) => make(i, { people: ['b'] })),
-    ]
+    const items = [...Array.from({ length: 40 }, (_, i) => make(i % 10, { people: ['a'] })), ...Array.from({ length: 5 }, (_, i) => make(i, { people: ['b'] }))]
     const out = selectPhotos(items, { count: 12, people: ['a', 'b'], minPerPerson: 3 })
     expect(out.filter((c) => c.people.includes('b')).length).toBeGreaterThanOrEqual(3)
     expect(out.filter((c) => c.people.includes('a')).length).toBeGreaterThanOrEqual(3)
@@ -78,14 +75,25 @@ describe('matchPeople', () => {
   it('matches by best similarity above threshold', () => {
     const me = new Float32Array([1, 0, 0])
     const you = new Float32Array([0, 1, 0])
-    const out = matchPeople([new Float32Array([0.9, 0.1, 0])], [{ id: 'me', embeddings: [me] }, { id: 'you', embeddings: [you] }], cosineSimilarity, 0.8)
+    const out = matchPeople(
+      [new Float32Array([0.9, 0.1, 0])],
+      [
+        { id: 'me', embeddings: [me] },
+        { id: 'you', embeddings: [you] },
+      ],
+      cosineSimilarity,
+      0.8,
+    )
     expect(out).toEqual(['me'])
   })
   it('credits a face to the player it resembles most, not to every lookalike', () => {
     const anna = new Float32Array([1, 0.2, 0])
     const bob = new Float32Array([1, 0.5, 0])
     const face = new Float32Array([1, 0.45, 0])
-    const roster = [{ id: 'anna', embeddings: [anna] }, { id: 'bob', embeddings: [bob] }]
+    const roster = [
+      { id: 'anna', embeddings: [anna] },
+      { id: 'bob', embeddings: [bob] },
+    ]
     expect(matchPeople([face], roster, cosineSimilarity, 0.8)).toEqual(['bob'])
     // two different faces still credit two players
     expect(matchPeople([face, new Float32Array([1, 0.1, 0])], roster, cosineSimilarity, 0.8)).toEqual(['anna', 'bob'])
@@ -103,7 +111,7 @@ describe('spreadSample', () => {
   const item = (days: number, gps: { lat: number; lon: number } | null) => ({ id: `s${k++}`, date: T0 + days * DAY, gps })
   const seeded = (seed = 1) => {
     let x = seed
-    return () => ((x = (x * 1664525 + 1013904223) % 4294967296) / 4294967296)
+    return () => (x = (x * 1664525 + 1013904223) % 4294967296) / 4294967296
   }
 
   it('returns everything when there is no need to sample', () => {
@@ -139,7 +147,10 @@ describe('spreadSample', () => {
   it('every prefix of the result is spread out, and seeds are respected', () => {
     const items = Array.from({ length: 500 }, (_, i) => item(i, null))
     const out = spreadSample(items, 10, seeded(5))
-    const first4 = out.slice(0, 4).map((c) => c.date).sort((a, b) => a - b)
+    const first4 = out
+      .slice(0, 4)
+      .map((c) => c.date)
+      .sort((a, b) => a - b)
     expect(first4[3] - first4[0]).toBeGreaterThan(250 * DAY)
     const seed = [item(0, null)]
     const more = spreadSample(items, 3, seeded(5), seed)

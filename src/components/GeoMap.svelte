@@ -63,7 +63,15 @@
       const truth = markers.find((m) => m.truth)
       if (truth) {
         // dashed lines from every guess to the real spot
-        for (const m of markers) if (!m.truth) L.polyline([[m.lat, m.lon], [truth.lat, truth.lon]], { color: m.color, weight: 2, dashArray: '6 6', opacity: 0.8 }).addTo(layer)
+        for (const m of markers)
+          if (!m.truth)
+            L.polyline(
+              [
+                [m.lat, m.lon],
+                [truth.lat, truth.lon],
+              ],
+              { color: m.color, weight: 2, dashArray: '6 6', opacity: 0.8 },
+            ).addTo(layer)
       }
       map.fitBounds(L.latLngBounds(markers.map((m) => [m.lat, m.lon] as [number, number])), { padding: [50, 50], maxZoom: 12 })
     }
@@ -80,8 +88,36 @@
 <div bind:this={el} class="geomap" style="height:{height}"></div>
 
 <style>
-  .geomap { width: 100%; border-radius: 16px; overflow: hidden; background: #1c1840; z-index: 0; position: relative; }
-  :global(.gm-dot) { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 6px #000a; display: grid; place-items: center; font-size: 11px; }
-  :global(.gm-tip) { background: #14102b; color: #fff; border: 0; font-weight: 800; font-size: 12px; box-shadow: none; padding: 1px 6px; }
-  :global(.gm-tip::before) { display: none; }
+  .geomap {
+    width: 100%;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #1c1840;
+    z-index: 0;
+    position: relative;
+  }
+  :global(.gm-dot) {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    margin: -9px 0 0 -9px;
+    border-radius: 50%;
+    border: 3px solid #fff;
+    box-shadow: 0 0 6px #000a;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+  }
+  :global(.gm-tip) {
+    background: #14102b;
+    color: #fff;
+    border: 0;
+    font-weight: 800;
+    font-size: 12px;
+    box-shadow: none;
+    padding: 1px 6px;
+  }
+  :global(.gm-tip::before) {
+    display: none;
+  }
 </style>
