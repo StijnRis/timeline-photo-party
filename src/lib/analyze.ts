@@ -7,6 +7,8 @@ export interface Analysis {
   date: number | null
   dateSource: 'exif' | 'file' | null
   hasTime: boolean
+  /** where the photo was taken, from EXIF GPS (undefined = not read yet for old cache entries) */
+  gps?: { lat: number; lon: number } | null
   hash: string
   sharp: number
   w: number
@@ -89,6 +91,16 @@ export async function readDate(file: File): Promise<{ date: number; hasTime: boo
   return null
 }
 
+export async function readGps(file: Blob): Promise<{ lat: number; lon: number } | null> {
+  try {
+    const g = await exifr.gps(file)
+    if (g && Number.isFinite(g.latitude) && Number.isFinite(g.longitude) && !(g.latitude === 0 && g.longitude === 0)) return { lat: g.latitude, lon: g.longitude }
+  } catch {
+    /* no gps */
+  }
+  return null
+}
+
 async function decode(file: File, maxSide: number): Promise<ImageBitmap> {
   // resize while decoding: much cheaper than decoding a full 12 MP image
   const probe = await createImageBitmap(file, { resizeWidth: maxSide, resizeQuality: 'medium' })
@@ -106,6 +118,7 @@ export interface AnalyzeOptions {
 
 export async function analyzeFile(file: File, o: AnalyzeOptions): Promise<Analysis> {
   const exif = await readDate(file)
+  const gps = await readGps(file)
   let date: number | null = exif?.date ?? null
   let dateSource: Analysis['dateSource'] = exif ? 'exif' : null
   let hasTime = !!exif
@@ -129,6 +142,7 @@ export async function analyzeFile(file: File, o: AnalyzeOptions): Promise<Analys
       date,
       dateSource,
       hasTime,
+      gps,
       hash: dHash(bitmap),
       sharp: sharpness(bitmap),
       w: bitmap.width,
@@ -193,6 +207,10 @@ export async function cachedAnalysis(file: File, o: AnalyzeOptions): Promise<Ana
   const k = key(file)
   try {
     const hit = (await get(k, store)) as (Omit<Analysis, 'faces'> & { faces: ArrayBuffer[] }) | undefined
+    if (hit && hit.gps === undefined) {
+      hit.gps = await readGps(file)
+      await set(k, hit, store)
+    }
     if (hit && (hit.facesDone || !o.faces || !facesAvailable())) {
       const a: Analysis = { ...hit, faces: hit.faces.map((b) => new Float32Array(b)) }
       // honour the "use file dates" switch even for cached entries

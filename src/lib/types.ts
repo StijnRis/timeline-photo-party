@@ -1,6 +1,15 @@
 export type PhotoMode = 'mixed' | 'never-self' | 'always-self'
 
+/** timeline: place the photo on your timeline. map: pin where it was taken. both: all at once. */
+export type GameMode = 'timeline' | 'map' | 'both'
+
+export interface LatLon {
+  lat: number
+  lon: number
+}
+
 export interface Settings {
+  gameMode: GameMode
   cardsToWin: number
   startingCards: number
   turnSeconds: number
@@ -19,6 +28,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  gameMode: 'timeline',
   cardsToWin: 10,
   startingCards: 1,
   turnSeconds: 30,
@@ -63,6 +73,12 @@ export interface PlayerPub {
   pending: boolean
 }
 
+export interface MapReveal extends LatLon {
+  /** every guess, closest first */
+  guesses: { id: string; lat: number; lon: number; km: number }[]
+  winnerId: string | null
+}
+
 export interface RevealPub {
   photoId: string
   date: number
@@ -74,6 +90,9 @@ export interface RevealPub {
   faces: string[]
   ownerId: string | null
   slot: number | null
+  /** everybody who received the card (timeline winner and/or closest pin) */
+  cardsTo: string[]
+  map: MapReveal | null
   challengerResults: { id: string; slot: number; correct: boolean }[]
 }
 
@@ -98,6 +117,8 @@ export interface Snapshot {
     /** ms until current timer ends (null = no timer) */
     timerMs: number | null
     challenges: { id: string; slot: number }[]
+    /** players that locked in a map guess (the guess itself stays secret) */
+    guessed: string[]
     votes: number[]
   }
   reveal: RevealPub | null
@@ -111,9 +132,10 @@ export interface Snapshot {
 export type ClientMsg =
   | { t: 'hello'; token: string | null; name: string; role: Role; password: string; avatar: string | null }
   | { t: 'faces'; embeddings: ArrayBuffer[] }
-  | { t: 'photo'; id: string; date: number; hasTime: boolean; dateSource: 'exif' | 'manual' | 'file'; faces: ArrayBuffer[]; data: ArrayBuffer; mime: string }
+  | { t: 'photo'; id: string; date: number; hasTime: boolean; dateSource: 'exif' | 'manual' | 'file'; gps?: LatLon | null; faces: ArrayBuffer[]; data: ArrayBuffer; mime: string }
   | { t: 'photos-done'; count: number }
   | { t: 'place'; slot: number }
+  | { t: 'mapguess'; lat: number; lon: number }
   | { t: 'lock' }
   | { t: 'challenge'; slot: number }
   | { t: 'vote'; slot: number }

@@ -232,3 +232,84 @@ describe('engine', () => {
     expect(seen.has('p2')).toBe(false)
   })
 })
+
+describe('map modes', () => {
+  const at = (lat: number, lon: number) => ({ lat, lon })
+  const geo = (n: number) => Array.from({ length: n }, (_, i) => photo(`g${i}`, D(2015 + (i % 9), 1 + (i % 12), 1 + (i % 27)), { gps: at(48.85, 2.35) }))
+
+  it('map mode: no starting cards, closest pin wins the card', () => {
+    const e = setup(3, geo(20), { gameMode: 'map' })
+    expect(e.start()).toBe(true)
+    expect(e.players.every((p) => p.cards.length === 0)).toBe(true)
+    e.mapGuess('p0', at(40, 0)) // ~1000 km
+    e.mapGuess('p1', at(48.9, 2.3)) // very close
+    expect(e.phase).toBe('turn')
+    e.mapGuess('p2', at(-30, 100))
+    expect(e.phase).toBe('reveal')
+    expect(e.reveal?.map?.winnerId).toBe('p1')
+    expect(e.reveal?.cardsTo).toEqual(['p1'])
+    expect(e.player('p1')!.cards.length).toBe(1)
+    expect(e.player('p0')!.cards.length).toBe(0)
+  })
+
+  it('map mode: guesses are final and timeline actions are ignored', () => {
+    const e = setup(2, geo(10), { gameMode: 'map' })
+    e.start()
+    e.place('p0', 0)
+    e.lock('p0')
+    expect(e.phase).toBe('turn')
+    e.mapGuess('p0', at(0, 0))
+    e.mapGuess('p0', at(48.85, 2.35))
+    expect(e.mapGuesses.get('p0')).toEqual(at(0, 0))
+  })
+
+  it('map mode: timer resolves with whoever guessed, nobody guessing gives no card', () => {
+    const e = setup(2, geo(10), { gameMode: 'map', turnSeconds: 5 })
+    e.start()
+    vi.advanceTimersByTime(5000)
+    expect(e.phase).toBe('reveal')
+    expect(e.reveal?.cardsTo).toEqual([])
+  })
+
+  it('both mode: timeline winner and map winner can differ', () => {
+    const e = setup(2, geo(20), { gameMode: 'both' })
+    e.start()
+    const a = e.active!
+    const other = e.players.find((p) => p.id !== a.id)!
+    const date = e.current!.date
+    const right = [...Array(a.cards.length + 1).keys()].find((s) => isCorrectSlot(a.cards, s, date))!
+    e.place(a.id, right)
+    e.lock(a.id)
+    // the map is still open until everyone pinned (or the window ends)
+    expect(e.phase).toBe('challenge')
+    e.mapGuess(a.id, at(0, 0))
+    e.mapGuess(other.id, at(48.8, 2.3))
+    expect(e.phase).toBe('challenge') // the other player may still challenge
+    vi.advanceTimersByTime(10_000)
+    expect(e.phase).toBe('reveal')
+    expect(e.reveal?.correct).toBe(true)
+    expect([...e.reveal!.cardsTo].sort()).toEqual([a.id, other.id].sort())
+  })
+
+  it('both mode: one player winning both gets a single card', () => {
+    const e = setup(2, geo(20), { gameMode: 'both' })
+    e.start()
+    const a = e.active!
+    const before = a.cards.length
+    const right = [...Array(before + 1).keys()].find((s) => isCorrectSlot(a.cards, s, e.current!.date))!
+    e.place(a.id, right)
+    e.lock(a.id)
+    e.mapGuess(a.id, at(48.85, 2.35))
+    e.mapGuess(e.players.find((p) => p.id !== a.id)!.id, at(-40, 170))
+    vi.advanceTimersByTime(10_000)
+    expect(e.reveal?.cardsTo).toEqual([a.id])
+    expect(a.cards.length).toBe(before + 1)
+  })
+
+  it('timeline mode ignores map guesses', () => {
+    const e = setup(2, geo(10))
+    e.start()
+    e.mapGuess('p0', at(1, 1))
+    expect(e.mapGuesses.size).toBe(0)
+  })
+})

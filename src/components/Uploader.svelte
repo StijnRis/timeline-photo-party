@@ -13,6 +13,8 @@
   let items = $state<PhoneItem[]>([])
   let undated = $state<PhoneItem[]>([])
   let skipped = $state(0)
+  let noGps = $state(0)
+  const needGps = $derived($ui.snap?.settings.gameMode !== undefined && $ui.snap.settings.gameMode !== 'timeline')
   let facesOn = $state<boolean | null>(null)
   let sending = $state(false)
   let sendNote = $state('')
@@ -30,12 +32,14 @@
     try {
       const r = await analyzePicked(files.slice(0, 400), {
         count: K,
+        needGps,
         selfie,
         onProgress: (done, total) => (progress = { done, total }),
       })
       items = r.items
       undated = r.undated
       skipped = r.skipped
+      noGps = r.noGps
       facesOn = r.faces
     } finally {
       busy = false
@@ -74,6 +78,8 @@
       for (const it of chosen) {
         if (get(game.ui).acked.includes(it.id)) continue
         const payload = await prepareUpload(it)
+        // the location only travels along when the game actually uses the map
+        if (!needGps) payload.gps = null
         for (let attempt = 0; attempt < 3; attempt++) {
           await waitFor(() => get(game.ui).online, 60000)
           game.send({ t: 'photo', ...payload })
@@ -96,6 +102,11 @@
     Pick up to a few dozen photos from your <b>camera roll</b> (not saved from WhatsApp or Instagram, those lose their date). We choose
     the {K} most varied ones for you, right here on your phone.
   </p>
+  {#if needGps}
+    <p class="muted" style="margin:0">
+      📍 This game uses a map: only photos with a <b>location</b> work. Turn on location tagging in your camera app; photos without one are left out.
+    </p>
+  {/if}
 
   <label class="btn pink" style="cursor:pointer">
     🖼️ {items.length ? 'Pick different photos' : 'Choose photos'}
@@ -110,6 +121,7 @@
   {#if items.length || undated.length}
     <div class="muted" style="font-size:.85rem">
       {items.length} with a date · {undated.length} without{skipped ? ` · ${skipped} unreadable` : ''}
+      {noGps ? ` · ${noGps} left out (no location)` : ''}
       · {facesOn ? 'face recognition on' : 'face recognition unavailable'} · tap to include / exclude
     </div>
     <div class="grid">
@@ -140,7 +152,7 @@
   {#if sendNote}<div class="center" style="color:var(--green)">{sendNote}</div>{/if}
   <div class="muted center" style="font-size:.85rem">{hostCount} photo{hostCount === 1 ? '' : 's'} received by the host screen</div>
   <div class="muted" style="font-size:.78rem">
-    Photos are shrunk and stripped of metadata on your phone, then sent straight to the host screen. No server stores them, and they disappear when the host closes the tab.
+    Photos are shrunk and stripped of metadata on your phone (in map games only the coordinates are sent along, to check guesses), then sent straight to the host screen. No server stores them, and they disappear when the host closes the tab.
   </div>
 </div>
 

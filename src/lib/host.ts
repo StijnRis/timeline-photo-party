@@ -231,6 +231,9 @@ export class HostGame {
       case 'place':
         e.place(pid, msg.slot)
         break
+      case 'mapguess':
+        e.mapGuess(pid, { lat: msg.lat, lon: msg.lon })
+        break
       case 'lock':
         e.lock(pid)
         break
@@ -324,6 +327,7 @@ export class HostGame {
       id: `${ownerId}-${m.id}`.slice(0, 40),
       date: m.date,
       hasTime: m.hasTime && m.dateSource === 'exif',
+      gps: m.gps ?? null,
       ownerId,
       faces: m.faces.slice(0, 12).map((b) => new Float32Array(b)),
       clientId: m.id,
@@ -385,10 +389,13 @@ export class HostGame {
       const people = (faces: Float32Array[]) => (h ? matchPeople(faces, roster, similarity, thr) : [])
       for (const ph of this.pool) ph.people = people(ph.faces)
 
-      let deck: Photo[] = [...this.pool]
-      if (this.library.length) {
+      const needGps = e.usesMap
+      let deck: Photo[] = needGps ? this.pool.filter((p) => p.gps) : [...this.pool]
+      const totalFound = this.pool.length + this.library.length
+      const lib = needGps ? this.library.filter((it) => it.a.gps) : this.library
+      if (lib.length) {
         const byId = new Map<string, LibItem>()
-        const cands: Candidate[] = this.library.map((it, i) => {
+        const cands: Candidate[] = lib.map((it, i) => {
           const id = `lib-${i}`
           byId.set(id, it)
           return { id, date: it.a.date, hash: it.a.hash, sharp: it.a.sharp, w: it.a.w, h: it.a.h, people: people(it.a.faces) }
@@ -401,16 +408,18 @@ export class HostGame {
             date: it.a.date as number,
             hasTime: it.a.hasTime,
             ownerId: null,
+            gps: it.a.gps ?? null,
             faces: it.a.faces,
             people: c.people,
             load: () => resizeToJpeg(it.file, 1600, 0.82),
           })
         }
       }
+      if (!deck.length && needGps && totalFound) return this.fail(`None of the ${totalFound} photos has a location (GPS). Switch to timeline mode or use photos with location tags.`)
       if (!deck.length) return this.fail('No photos yet. Load a photo folder or let players upload photos.')
       e.deck = []
       e.addToDeck(deck)
-      if (!e.start()) return this.fail(`Not enough photos (${deck.length}). Need at least ${seated.length * e.settings.startingCards + 1}.`)
+      if (!e.start()) return this.fail(`Not enough photos (${deck.length}). Need at least ${seated.length * (e.usesTimeline ? e.settings.startingCards : 0) + 1}${needGps ? ' with a location' : ''}.`)
       this.sync()
       return true
     } finally {
