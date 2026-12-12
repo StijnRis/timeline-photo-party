@@ -113,6 +113,12 @@
     }
   }
 
+  const canSwitch = $derived(!!$ui.snap && $ui.snap.phase === 'lobby')
+  const switchTo = $derived<Role>($ui.me?.role === 'audience' ? 'player' : 'audience')
+  function switchRole() {
+    game.send({ t: 'role', role: switchTo })
+  }
+
   function join(e: Event) {
     e.preventDefault()
     localStorage.setItem('tpp-name', name)
@@ -126,6 +132,14 @@
     game.send({ t: 'profile', avatar })
   }
 </script>
+
+{#snippet roleSwitch()}
+  {#if canSwitch && ($ui.me?.role === 'player' || $ui.snap?.settings.allowAudience)}
+    <button type="button" class="ghost small" onclick={switchRole}>
+      {switchTo === 'audience' ? '👀 Switch to just watching' : '🎮 Switch to playing'}
+    </button>
+  {/if}
+{/snippet}
 
 <div class="narrow col" style="min-height:100dvh">
   {#if $ui.stage === 'connecting' || ($ui.stage === 'joining' && !$ui.online)}
@@ -223,6 +237,7 @@
         </div>
       </div>
       <button class="pink big" disabled={selfieBusy}>{taken === 0 ? 'Ready, without selfies' : 'I’m ready'}</button>
+      {@render roleSwitch()}
       {#if !$ui.online}<div class="err center">
           Connection lost, reconnecting…{#if $ui.error}
             ({describeNetError($ui.error)}){/if}
@@ -238,6 +253,10 @@
       <div class="row center" style="justify-content:center;gap:.5rem">
         <button class="small" class:ghost={tab !== 'photos'} onclick={() => (tab = 'photos')}>My photos</button>
         <button class="small" class:ghost={tab !== 'game'} onclick={() => (tab = 'game')}>Lobby</button>
+      </div>
+      <div class="row" style="justify-content:center;gap:.5rem">
+        {@render roleSwitch()}
+        {#if $ui.me.role === 'player'}<button type="button" class="ghost small" onclick={() => game.send({ t: 'role', role: 'player' })}>🤳 Change my selfies</button>{/if}
       </div>
       {#if tab === 'photos'}
         <Uploader {game} {lib} />

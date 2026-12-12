@@ -43,6 +43,7 @@ const CLIENT_CHECKS: { [K in ClientMsg['t']]: Check } = {
     isStr(x.password, 200) &&
     // a phone on an older build has no number: the host still answers it with the version popup
     (x.build === undefined || isNum(x.build)),
+  role: (x) => x.role === 'player' || x.role === 'audience',
   profile: (x) => x.avatar === null || isStr(x.avatar, 30000),
   faces: (x) => isEmbeddings(x.embeddings, 6),
   meta: (x) => Array.isArray(x.items) && x.items.length <= 200 && x.items.every(isMeta),

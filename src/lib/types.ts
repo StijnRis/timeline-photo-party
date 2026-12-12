@@ -167,6 +167,8 @@ export type ClientMsg =
   | { t: 'hello'; token: string | null; name: string; role: Role; password: string; /** build of the phone, the host refuses a different one */ build: number }
   /** sent once the player is let in and has set up their profile */
   | { t: 'profile'; avatar: string | null }
+  /** switch between player and spectator (lobby only); a player then sets up the profile again */
+  | { t: 'role'; role: Role }
   | { t: 'faces'; embeddings: ArrayBuffer[] }
   /** metadata + tiny preview for photos; the full image is only sent when the host asks for it */
   | { t: 'meta'; items: MetaItem[] }

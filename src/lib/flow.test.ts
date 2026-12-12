@@ -41,6 +41,21 @@ describe('joining', () => {
     host.destroy()
   })
 
+  it('lets a joined phone switch between player and spectator in the lobby', async () => {
+    setup()
+    const a = new Phone(host, 'c1')
+    a.game.start()
+    a.game.join({ name: 'Ann', role: 'player', password: '' })
+    await flush()
+    a.game.send({ t: 'role', role: 'audience' })
+    await flush()
+    expect(snapOf(a)?.players[0]).toMatchObject({ role: 'audience', ready: true })
+    a.game.send({ t: 'role', role: 'player' })
+    await flush()
+    expect(snapOf(a)?.players[0]).toMatchObject({ role: 'player', ready: false })
+    host.destroy()
+  })
+
   it('never puts the room password in a snapshot', async () => {
     setup({ password: 'secret' })
     const a = new Phone(host, 'c1')

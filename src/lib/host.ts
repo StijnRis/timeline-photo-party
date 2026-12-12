@@ -457,6 +457,18 @@ export class HostGame {
         this.log('info', `${player.name}: ${player.embeddings.length} face scan(s) received`)
         void this.ensureFaces().then(() => this.statsSoon())
         break
+      case 'role': {
+        const s = e.settings
+        if (e.locked || e.phase !== 'lobby' || (msg.role !== 'player' && msg.role !== 'audience')) break
+        if (msg.role === 'audience' && !s.allowAudience) break
+        if (msg.role !== player.role && e.players.filter((p) => p.role === msg.role).length >= (msg.role === 'player' ? MAX_PLAYERS : MAX_AUDIENCE)) break
+        player.role = msg.role
+        player.ready = msg.role === 'audience'
+        this.log('info', `${player.name} is now a ${msg.role === 'audience' ? 'spectator' : 'player'}`)
+        conn.send({ t: 'welcome', playerId: player.id, token: player.token, role: player.role, have: this.havePhotos(player.id), started: e.locked })
+        this.sync()
+        break
+      }
       case 'profile':
         if (typeof msg.avatar === 'string' && msg.avatar.startsWith('data:image/') && msg.avatar.length < 30000) player.avatar = msg.avatar
         player.ready = true
