@@ -298,7 +298,7 @@
         <div class="toolbar row">
           <button class={snap.paused ? 'pink small' : 'ghost small'} onclick={() => game.togglePause()} title="Pause (P)">{snap.paused ? '▶' : '⏸'}</button>
           <button class="ghost small" onclick={() => (sidebar = sidebar ? null : 'settings')} title="Settings and log">
-            ⚙ Settings{problems ? ` ⚠${problems}` : ''}
+            ⚙{problems ? ` ⚠${problems}` : ''}
           </button>
           <button class="ghost small" onclick={() => (showQr = !showQr)} title="Join">📱</button>
           <button
