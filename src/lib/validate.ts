@@ -1,7 +1,7 @@
 import type { ClientMsg, HostMsg, Snapshot } from './types'
 
 const MAX_EMBEDDING_BYTES = 16 * 1024
-const MAX_PHOTO_BYTES = 4_000_000
+const MAX_PHOTO_BYTES = 8_000_000
 const MAX_THUMB_BYTES = 120_000
 
 const isStr = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max

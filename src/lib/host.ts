@@ -853,7 +853,7 @@ export class HostGame {
           faces: a.faces,
           people: ppl,
           load: () => {
-            full ??= resizeToJpeg(it.file, 1600, 0.82).catch((err) => {
+            full ??= resizeToJpeg(it.file, 2560, 0.92).catch((err) => {
               full = null
               throw new Error(`could not read ${it.file.name} (${err?.message ?? err})`)
             })

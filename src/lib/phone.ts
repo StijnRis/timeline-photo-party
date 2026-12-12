@@ -199,7 +199,7 @@ export class PhoneLibrary {
     const file = this.files.get(id)
     if (!file) return game.send({ t: 'photo-missing', id })
     try {
-      const blob = await resizeToJpeg(file, 1080, 0.72)
+      const blob = await resizeToJpeg(file, 2560, 0.92)
       game.send({ t: 'photo-data', id, data: await blob.arrayBuffer() })
       this.set({ served: this.cur.served + 1 })
     } catch {
