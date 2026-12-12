@@ -4,6 +4,8 @@ import { analyzeFile, IMAGE_RE, readMeta, resizeToJpeg } from './analyze'
 import { loadHuman } from './faces'
 import type { MetaItem } from './types'
 
+const SCAN_WORKERS = 8
+
 export const photoId = (f: File) => `${f.size.toString(36)}${f.lastModified.toString(36)}`
 
 export interface UndatedItem {
@@ -105,30 +107,37 @@ export class PhoneLibrary {
       batch = []
     }
     let done = 0
-    for (const file of fresh) {
-      if (this.stop) break
-      const id = photoId(file)
-      try {
-        // quick scan: only the file header (date, place), nothing is decoded
-        const { date, gps } = await readMeta(file)
-        this.files.set(id, file)
-        if (date == null) {
-          this.waiting.set(id, file)
-          this.set({ undated: [...this.cur.undated, { id, url: URL.createObjectURL(file), manual: null }] })
-        } else {
-          const meta = this.lightMeta(id, date, true, 'exif', gps)
-          this.metas.set(id, meta)
-          batch.push(meta)
-          if (batch.length >= 8) flush()
-          this.set({ stored: this.metas.size })
+    let skipped = 0
+    const sync = () => this.set({ done, skipped: this.cur.skipped + skipped, stored: this.metas.size })
+    const queue = fresh.slice().reverse()
+    const worker = async () => {
+      for (let file = queue.pop(); file && !this.stop; file = queue.pop()) {
+        const id = photoId(file)
+        try {
+          // quick scan: only the file header (date, place), nothing is decoded
+          const { date, gps } = await readMeta(file)
+          this.files.set(id, file)
+          if (date == null) {
+            this.waiting.set(id, file)
+            this.set({ undated: [...this.cur.undated, { id, url: URL.createObjectURL(file), manual: null }] })
+          } else {
+            const meta = this.lightMeta(id, date, true, 'exif', gps)
+            this.metas.set(id, meta)
+            batch.push(meta)
+            if (batch.length >= 50) flush()
+          }
+        } catch {
+          skipped++
         }
-      } catch {
-        this.set({ skipped: this.cur.skipped + 1 })
+        if (++done % 50 === 0) {
+          game.ping()
+          sync()
+          skipped = 0
+        }
       }
-      done++
-      game.ping()
-      this.set({ done })
     }
+    await Promise.all(Array.from({ length: SCAN_WORKERS }, worker))
+    sync()
     flush()
     this.set({ analysing: false, note: this.stop ? 'Stopped' : '' })
     this.wake?.release().catch(() => {})
