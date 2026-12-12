@@ -6,6 +6,8 @@ import type { MetaItem } from './types'
 import { loadPhonePhotos, savePhonePhoto } from './persist'
 
 const SCAN_WORKERS = 8
+/** photos a phone analyses at the same time */
+const SCAN_PARALLEL = 3
 
 export const photoId = (f: File) => `${f.size.toString(36)}${f.lastModified.toString(36)}`
 
@@ -238,12 +240,20 @@ export class PhoneLibrary {
   async scan(game: ClientGame, ids: string[], withFaces: boolean) {
     const ready = withFaces && !!(await loadHuman((n) => this.set({ note: n })))
     if (withFaces) this.set({ faces: ready, note: '' })
-    for (const id of ids) {
+    const queue = ids.slice().reverse()
+    const worker = async () => {
+      for (let id = queue.pop(); id !== undefined; id = queue.pop()) await this.scanOne(game, id, ready)
+    }
+    await Promise.all(Array.from({ length: SCAN_PARALLEL }, worker))
+  }
+
+  private async scanOne(game: ClientGame, id: string, ready: boolean) {
+    {
       const file = this.files.get(id)
       const light = this.metas.get(id)
       if (!file || !light) {
         game.send({ t: 'photo-missing', id })
-        continue
+        return
       }
       void savePhonePhoto(game.code, id, { file, meta: light })
       try {

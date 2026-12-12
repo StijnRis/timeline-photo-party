@@ -124,7 +124,7 @@ async function decode(file: File, maxSide: number): Promise<ImageBitmap> {
 }
 
 async function facesIn(bitmap: ImageBitmap): Promise<Float32Array[]> {
-  const s = Math.min(1, 800 / Math.max(bitmap.width, bitmap.height))
+  const s = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height))
   return detectFaces(drawScaled(bitmap, Math.round(bitmap.width * s), Math.round(bitmap.height * s)))
 }
 
