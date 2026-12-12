@@ -200,7 +200,7 @@ async function main() {
     console.log('room', code)
     const pw = (await host.page.locator('.code').nth(1).textContent()).trim()
     check(/^\d{4}$/.test(pw), 'room password is 4 digits')
-    check(/^\d{10}$/.test(code), 'room code is 10 digits')
+    check(/^[a-z0-9]{10}$/.test(code), 'room code is 10 digits and letters')
 
     // ---- phones: join with 3 selfies --------------------------------------------------------------
     const phones = []
