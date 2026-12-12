@@ -249,6 +249,7 @@
           <div class="panel">
             <div class="muted" style="margin-bottom:.3rem">{active.name}’s timeline</div>
             <Timeline
+              big
               cards={active.cards}
               urls={$ui.urls}
               selected={pin}
@@ -317,12 +318,13 @@
 </div>
 
 <style>
-  .stage { min-height: 100dvh; padding: 1rem; display: flex; flex-direction: column; gap: 1rem; }
+  .stage { min-height: 100dvh; padding: .8rem; display: flex; flex-direction: column; gap: 1rem; }
   header { position: relative; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 1rem; flex: 1; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1rem; flex: 1; }
+  .main { min-width: 0; }
   @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
-  .photo { position: relative; display: grid; place-items: center; background: #0008; border-radius: 20px; overflow: hidden; min-height: 280px; }
-  .photo img { max-width: 100%; max-height: 42vh; object-fit: contain; display: block; }
+  .photo { position: relative; display: grid; place-items: center; background: #0008; border-radius: 20px; overflow: hidden; min-height: 60vh; flex: 1; }
+  .photo img { max-width: 100%; max-height: 68vh; width: auto; height: auto; min-height: 50vh; object-fit: contain; display: block; }
   .status { padding: 3rem 1rem; text-align: center; display: flex; flex-direction: column; gap: .6rem; align-items: center; max-width: 560px; }
   .err-box { color: var(--text); }
   .err-box > div:nth-child(3) { color: var(--red); }
@@ -332,6 +334,7 @@
   .log { position: fixed; left: 1rem; bottom: 1rem; width: min(520px, calc(100vw - 2rem)); max-height: 45vh; overflow: auto; z-index: 30; font-size: .85rem; display: flex; flex-direction: column; gap: .3rem; }
   .line.warn { color: var(--yellow); }
   .line.error { color: var(--red); }
+
   .reveal { position: absolute; inset: auto 0 0 0; padding: 1rem; text-align: center; background: linear-gradient(transparent, #000d 40%); animation: pop .3s; }
   .date { font-size: clamp(2rem, 5vw, 3.4rem); font-weight: 900; }
   .verdict { font-size: 1.4rem; font-weight: 800; color: var(--red); }

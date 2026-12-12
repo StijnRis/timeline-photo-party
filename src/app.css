@@ -22,7 +22,8 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 h1, h2, h3 { margin: 0 0 .4em; line-height: 1.1; }
-h1 { font-size: clamp(2rem, 6vw, 3.6rem); letter-spacing: -.02em; }
+h1 { font-size: clamp(2rem, 6vw, 3.6rem); letter-spacing: -.02em; background: linear-gradient(90deg, #fff, var(--yellow)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+h1 .code { -webkit-text-fill-color: var(--pink); }
 a { color: var(--blue); }
 button, .btn {
   font: inherit; font-weight: 700; color: #1a1330; background: var(--yellow);
@@ -32,7 +33,7 @@ button, .btn {
 button:hover:not(:disabled) { filter: brightness(1.08); }
 button:active:not(:disabled) { transform: scale(.97); }
 button:disabled { opacity: .45; cursor: not-allowed; }
-button.pink { background: var(--pink); color: #fff; }
+button.pink { background: linear-gradient(135deg, var(--pink), #ff7a6e); color: #fff; box-shadow: 0 6px 18px #ff5fa255; }
 button.ghost { background: transparent; color: var(--text); border: 2px solid var(--line); }
 button.green { background: var(--green); }
 button.small { padding: .4em .8em; font-size: .85rem; border-radius: 10px; }
@@ -45,7 +46,7 @@ input:focus, select:focus { outline: none; border-color: var(--pink); }
 input[type='range'] { padding: 0; accent-color: var(--pink); }
 input[type='checkbox'] { width: auto; accent-color: var(--pink); transform: scale(1.2); }
 label { display: block; color: var(--muted); font-size: .9rem; }
-.panel { background: color-mix(in srgb, var(--card) 80%, transparent); border: 1px solid var(--line); border-radius: 20px; padding: 1.2rem; backdrop-filter: blur(6px); }
+.panel { background: color-mix(in srgb, var(--card) 80%, transparent); border: 1px solid var(--line); border-radius: 20px; padding: 1.2rem; backdrop-filter: blur(6px); box-shadow: 0 8px 24px #0004; }
 .muted { color: var(--muted); }
 .row { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; }
 .col { display: flex; flex-direction: column; gap: .8rem; }
