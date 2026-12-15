@@ -26,6 +26,8 @@ export interface Settings {
   /** how many photos are drawn into the game from everything that was shared */
   deckSize: number
   allowFileDates: boolean
+  /** play with famous paintings and photographs from Wikimedia Commons instead of the players' own photos */
+  famous: boolean
   allowAudience: boolean
   /** the big screen moves on by itself after each reveal */
   autoAdvance: boolean
@@ -45,6 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   faceThreshold: 0.5,
   deckSize: 150,
   allowFileDates: false,
+  famous: false,
   allowAudience: true,
   autoAdvance: false,
   requireApproval: true,

@@ -103,6 +103,15 @@
           }}
         /><small>Lower finds more faces but makes mistakes.</small>
       </div>
+      <label class="field check wide">
+        <input type="checkbox" checked={s.famous} onchange={(e) => game.setSettings({ famous: (e.target as HTMLInputElement).checked })} />
+        <span
+          >Play with famous pictures instead of our own photos<small
+            >Thousands of well-known paintings and photographs from Wikimedia Commons, placed by year. Nobody has to share photos. Timeline game only; this
+            screen needs internet.</small
+          ></span
+        >
+      </label>
       <label class="field check">
         <input type="checkbox" checked={s.allowFileDates} onchange={(e) => game.setSettings({ allowFileDates: (e.target as HTMLInputElement).checked })} />
         <span>Use file date when a folder photo has no EXIF date<small>Set before loading the folder.</small></span>

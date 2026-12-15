@@ -1,7 +1,9 @@
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
+/** A date that is exactly 1 January, midnight, is only known by its year (famous pictures): show just the year. */
 export function fmtDate(ms: number): string {
   const d = new Date(ms)
+  if (d.getMonth() === 0 && d.getDate() === 1 && d.getHours() + d.getMinutes() + d.getSeconds() === 0) return String(d.getFullYear())
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
 }
 

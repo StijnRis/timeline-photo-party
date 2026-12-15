@@ -17,7 +17,7 @@ function pwaFiles(): Plugin {
     name: 'pwa-files',
     generateBundle(_, bundle) {
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ id: buildId }) })
-      const files = [...Object.keys(bundle).filter((f) => !/human\.esm/.test(f)), 'manifest.webmanifest', 'favicon.svg', 'icon-192.png', 'apple-touch-icon.png']
+      const files = [...Object.keys(bundle).filter((f) => !/human\.esm|famous/.test(f)), 'manifest.webmanifest', 'favicon.svg', 'icon-192.png', 'apple-touch-icon.png']
       const sw = readFileSync('src/sw.js', 'utf8').replace('__BUILD_ID__', buildId).replace('__PRECACHE__', JSON.stringify(files))
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: sw })
     },

@@ -4,6 +4,7 @@ import { HostNet, type Conn } from './net'
 import { createIdentity, identityFromPair, type Identity } from './identity'
 import { cachedAnalysis, dateOrFile, IMAGE_RE, readMeta, resizeToJpeg, type Analysis } from './analyze'
 import { loadHuman, similarity } from './faces'
+import { famousPhoto, loadFamous } from './famous'
 import { matchPeople, selectPhotos, spreadSample, type Candidate } from './selection'
 import { randomDigits, randomId, randomRoomCode } from './format'
 import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
@@ -981,6 +982,7 @@ export class HostGame {
     try {
       const seated = e.players.filter((p) => p.role === 'player' && !p.pending)
       if (!seated.length) return this.fail('Wait for at least one player to join.')
+      if (e.settings.famous) return await this.startFamous(seated.length)
       // nobody has a selfie: nothing to match against, so do not download the face models at all
       const h = seated.some((p) => p.embeddings.length) ? await this.ensureFaces() : null
       // the folder scan stops here: what it has read so far is what we pick from
@@ -1038,22 +1040,40 @@ export class HostGame {
       })
       const deck = chosen.map((c) => makers.get(c.id)!())
       for (const c of chosen) this.played.add(c.id)
-      e.deck = []
-      e.addToDeck(deck)
       this.log(
         'info',
         `Deck ready: ${deck.length} photos picked from ${cands.length} shared (${deck.filter((d) => d.ownerId).length} on phones, ${deck.filter((d) => !d.ownerId).length} from the folder)`,
       )
-      if (!e.start())
-        return this.fail(
-          `Not enough usable photos (${deck.length}). Need at least ${seated.length * e.rules.startingCards(e.settings) + 1}${needGps ? ' with a location' : ''}. Photos without a date, tiny, blurry or duplicate ones are skipped.`,
-        )
-      this.sync()
-      return true
+      return this.begin(deck, seated.length, needGps ? ' with a location' : '', ' Photos without a date, tiny, blurry or duplicate ones are skipped.')
     } finally {
       this.endPrep()
       this.patch({ starting: false })
     }
+  }
+
+  /** Deal the deck and start; false (with the reason on screen) when there are too few photos. */
+  private begin(deck: Photo[], players: number, extra: string, hint: string): boolean {
+    const e = this.engine
+    e.deck = []
+    e.addToDeck(deck)
+    if (!e.start()) return this.fail(`Not enough usable photos (${deck.length}). Need at least ${players * e.rules.startingCards(e.settings) + 1}${extra}.${hint}`)
+    this.sync()
+    return true
+  }
+
+  /** Famous pictures instead of shared photos: spread over the years, none repeated from earlier rounds of this lobby. */
+  private async startFamous(players: number): Promise<boolean> {
+    const e = this.engine
+    if (e.rules.needsGps) return this.fail('Famous pictures have no location. Switch to the timeline game, or turn them off.')
+    const rows = await loadFamous().catch((err) => {
+      this.log('error', `Could not load the list of famous pictures (${err?.name ?? 'Error'}: ${err?.message ?? err})`)
+      return []
+    })
+    const pictures = this.unplayed(rows.map(famousPhoto), e.settings.deckSize)
+    const deck = spreadSample(pictures, e.settings.deckSize)
+    for (const d of deck) this.played.add(d.id)
+    this.log('info', `Deck ready: ${deck.length} famous pictures picked from ${rows.length}`)
+    return this.begin(deck, players, '', '')
   }
 
   /** A deck photo that lives on a phone: metadata and preview are here, the full image is fetched when it is played. */
