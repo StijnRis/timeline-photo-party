@@ -1,20 +1,25 @@
 import type { Photo } from './engine'
 
-/** [file name on Wikimedia Commons, year, title], oldest first. Built by scripts/famous.mjs. */
-export type FamousRow = readonly [file: string, year: number, title: string]
+/** [file name on Wikimedia Commons, year, title, folder of the file], oldest first. Built by scripts/famous.mjs. */
+export type FamousRow = readonly [file: string, year: number, title: string, dir: string]
 
 export const loadFamous = async (): Promise<FamousRow[]> => (await import('../data/famous.json')).default as unknown as FamousRow[]
 
-const commons = (file: string, width: number) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=${width}`
+const BASE = 'https://upload.wikimedia.org/wikipedia/commons'
 
-async function download(url: string, what: string): Promise<Blob> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(25000) })
-  if (!res.ok) throw new Error(`could not load ${what} from Wikimedia Commons (HTTP ${res.status})`)
-  return res.blob()
+/** A picture scaled to `width` (a standard Commons size), or the original when it is smaller than that. */
+async function download([file, , title, dir]: FamousRow, width: number): Promise<Blob> {
+  const name = encodeURIComponent(file.replaceAll(' ', '_'))
+  for (const url of [`${BASE}/thumb/${dir}/${name}/${width}px-${name}`, `${BASE}/${dir}/${name}`]) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(25000) }).catch(() => null)
+    if (res?.ok) return res.blob()
+  }
+  throw new Error(`could not load ${title} from Wikimedia Commons`)
 }
 
 /** A famous picture as a card: only the year is known, so it counts as 1 January (shown as just the year). */
-export function famousPhoto([file, year, title]: FamousRow): Photo {
+export function famousPhoto(row: FamousRow): Photo {
+  const [file, year] = row
   return {
     id: `famous-${file}`,
     date: new Date(year, 0, 1).getTime(),
@@ -22,7 +27,7 @@ export function famousPhoto([file, year, title]: FamousRow): Photo {
     ownerId: null,
     faces: [],
     people: [],
-    load: () => download(commons(file, 1600), title),
-    thumb: () => download(commons(file, 320), title),
+    load: () => download(row, 1280),
+    thumb: () => download(row, 330),
   }
 }

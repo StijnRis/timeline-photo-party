@@ -4,7 +4,7 @@ import { fmtDate } from './format'
 
 describe('famous pictures', () => {
   it('turns a row into a card that is only known by its year', () => {
-    const p = famousPhoto(['Mona Lisa, by Leonardo da Vinci.jpg', 1503, 'Mona Lisa'])
+    const p = famousPhoto(['Mona Lisa, by Leonardo da Vinci.jpg', 1503, 'Mona Lisa', 'a/a9'])
     expect(p.id).toBe('famous-Mona Lisa, by Leonardo da Vinci.jpg')
     expect(fmtDate(p.date)).toBe('1503')
     expect(p.hasTime).toBe(false)
