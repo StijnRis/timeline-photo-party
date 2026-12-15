@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 
 const CLASSES = ['Q3305213', 'Q125191'] // painting, photograph
 const MAX_LINKS = 400
-const MIN_LINKS = 8
+const MIN_LINKS = 4
 const MIN_YEAR = 1300
 const OUT = 'src/data/famous.json'
 const CACHE = 'node_modules/.cache/famous-raw.json'
