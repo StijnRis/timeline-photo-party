@@ -26,7 +26,7 @@
   let avatar = $state<string | null>(null)
   let selfieBusy = $state(false)
   let selfieNote = $state('')
-  let tab = $state<'photos' | 'game'>('photos')
+  let tab = $state<'photos' | 'game'>('game')
 
   // after a while without a connection, explain the usual causes instead of spinning forever
   let slow = $state(false)

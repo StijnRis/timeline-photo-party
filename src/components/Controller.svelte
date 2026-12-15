@@ -102,21 +102,14 @@
       <div class="panel col" style="margin:auto 0">
         <h2 class="center">📸 Get ready!</h2>
         <p class="muted center">The host is picking the photos…</p>
-        {#if versus}
-          <p>📍 Everybody pins where each photo was taken at the same time. The closest pin wins the card.</p>
-        {:else if snap.settings.gameMode === 'map'}
-          <p>📍 Your cards sit on a map. Pin where the new photo was taken: closer to the real spot than all your cards wins it.</p>
-        {:else}
-          <p>🗓️ Put the photo in the right place on your timeline by date.</p>
-        {/if}
-        <p>🃏 First to {snap.settings.cardsToWin} cards wins. You have {snap.settings.turnSeconds} s per turn.</p>
-        {#if !versus}<p>⚡ After someone locks in, spend a token to challenge. If they were wrong and you were right, you steal the card.</p>{/if}
+        {@render guide()}
       </div>
     {:else if snap.phase === 'lobby'}
       <div class="panel center col" style="margin:auto 0">
         <div style="font-size:2.6rem">🎉</div>
         <h2>You’re in!</h2>
         <p class="muted">{isAudience ? 'Waiting for the game to start. You can vote, react and share photos.' : 'Waiting for the host to start the game.'}</p>
+        {#if !isAudience}<div class="col" style="text-align:left">{@render guide()}</div>{/if}
       </div>
     {:else if snap.phase === 'finished'}
       <div class="panel center col">
@@ -375,4 +368,16 @@
       Lock in 📍
     </button>
   {/if}
+{/snippet}
+
+{#snippet guide()}
+  {#if versus}
+    <p>📍 Everybody pins where each photo was taken at the same time. The closest pin wins the card.</p>
+  {:else if snap!.settings.gameMode === 'map'}
+    <p>📍 Your cards sit on a map. Pin where the new photo was taken: closer to the real spot than all your cards wins it.</p>
+  {:else}
+    <p>🗓️ Put the photo in the right place on your timeline by date.</p>
+  {/if}
+  <p>🃏 First to {snap!.settings.cardsToWin} cards wins. You have {snap!.settings.turnSeconds} s per turn.</p>
+  {#if !versus}<p>⚡ After someone locks in, spend a token to challenge. If they were wrong and you were right, you steal the card.</p>{/if}
 {/snippet}
