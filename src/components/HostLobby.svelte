@@ -14,6 +14,16 @@
   const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
   let copied = $state(false)
   const players = $derived($ui.snap.players.filter((p) => p.role === 'player' && !p.pending))
+  /** why the Start button is disabled, or '' when the game can start */
+  const startBlocked = $derived(
+    $ui.starting
+      ? 'The game is already starting.'
+      : !players.length
+        ? 'Nobody has joined yet: at least one player is needed.'
+        : players.some((p) => !p.ready)
+          ? 'Waiting for everybody to be ready. Remove anyone who is stuck with ✕.'
+          : ''
+  )
   const audience = $derived($ui.snap.players.filter((p) => p.role === 'audience' && !p.pending))
   const pending = $derived($ui.snap.players.filter((p) => p.pending))
   const ix = $derived($ui.index)
@@ -269,10 +279,13 @@
   {/if}
 
   {#if $ui.error}<div class="err">{$ui.error}</div>{/if}
-  <button class="pink big" disabled={$ui.starting || !players.length || players.some((p) => !p.ready)} onclick={() => game.startGame()}>
-    {$ui.starting ? 'Picking photos…' : '🎉 Start the game'}
-  </button>
-  {#if players.some((p) => !p.ready)}<div class="muted center">Waiting for everybody to be ready. Remove anyone who is stuck with ✕.</div>{/if}
+  <!-- the title sits on a wrapper: disabled buttons do not always show their own tooltip -->
+  <span class="col" title={startBlocked}>
+    <button class="pink big" disabled={!!startBlocked} onclick={() => game.startGame()}>
+      {$ui.starting ? 'Picking photos…' : '🎉 Start the game'}
+    </button>
+  </span>
+  {#if startBlocked && !$ui.starting}<div class="muted center">{startBlocked}</div>{/if}
 </div>
 
 {#if prep}
