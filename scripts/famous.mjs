@@ -2,11 +2,12 @@
 // Run by hand when you want a fresher list: `node scripts/famous.mjs` (takes a while, Wikidata is slow).
 // "Famous" = how many Wikipedia languages have an article on it. The pictures themselves are loaded
 // from Wikimedia Commons by the host screen during a game, nothing is stored in this repository.
+import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 
 const CLASSES = ['Q3305213', 'Q125191'] // painting, photograph
 const MAX_LINKS = 400
-const MIN_LINKS = 4
+const MIN_LINKS = 8
 const MIN_YEAR = 1300
 const OUT = 'src/data/famous.json'
 const CACHE = 'node_modules/.cache/famous-raw.json'
@@ -62,7 +63,9 @@ for (const r of Object.values(cache).flat()) {
   if (!file || seen.has(file) || !(year >= MIN_YEAR && year <= new Date().getFullYear()) || !title) continue
   if (!/\.(jpe?g|png|webp)$/i.test(file)) continue
   seen.add(file)
-  rows.push([file, year, title])
+  // upload.wikimedia.org (the only Commons host that allows cross-origin reads) keeps files in folders named after their MD5
+  const md5 = createHash('md5').update(file.replaceAll(' ', '_')).digest('hex')
+  rows.push([file, year, title, `${md5[0]}/${md5.slice(0, 2)}`])
 }
 rows.sort((a, b) => a[1] - b[1])
 writeFileSync(OUT, JSON.stringify(rows))
