@@ -210,7 +210,7 @@ async function main() {
       await ph.page.waitForSelector('#nm', { timeout: 40000 })
       await ph.page.fill('#nm', n)
       await ph.page.fill('#pw', pw)
-      const joinBtn = ph.page.locator('button.pink.big')
+      const joinBtn = ph.page.locator('button.primary.big')
       check(await joinBtn.isDisabled(), `${n}: cannot join before taking 3 selfies`)
       const selfies = files(pi === 0 ? 'selfies-anna' : 'selfies-none')
       const inputs = ph.page.locator('label.selfie input[type=file]')
@@ -223,8 +223,8 @@ async function main() {
       } else {
         await ph.page.click('text=Continue without face recognition')
       }
-      await ph.page.waitForFunction(() => !document.querySelector('button.pink.big')?.disabled, null, { timeout: 5000 })
-      await ph.page.click('button.pink.big')
+      await ph.page.waitForFunction(() => !document.querySelector('button.primary.big')?.disabled, null, { timeout: 5000 })
+      await ph.page.click('button.primary.big')
       phones.push(ph)
     }
     // spectator
@@ -233,7 +233,7 @@ async function main() {
     await eve.page.fill('#nm', 'Eve')
     await eve.page.fill('#pw', pw)
     await eve.page.check('input[value=audience]')
-    await eve.page.click('button.pink.big')
+    await eve.page.click('button.primary.big')
 
     await host.page.waitForSelector('text=Join requests')
     for (let i = 0; i < 5; i++) {
@@ -307,7 +307,7 @@ async function main() {
       if (/ wins?!/.test(txt)) break
       if (await host.page.locator('.photo img').count()) shown++
       for (const ph of phones) {
-        const lock = ph.page.locator('button:has-text("Lock in 🔒")')
+        const lock = ph.page.locator('button:has-text("Lock in")')
         if (await lock.count()) {
           const slots = ph.page.locator('.slot:not([disabled])')
           const n = await slots.count()
@@ -316,7 +316,7 @@ async function main() {
             await lock.click({ timeout: 2000 }).catch(() => {})
           }
         }
-        const ch = ph.page.locator('button:has-text("Challenge!")')
+        const ch = ph.page.locator('button:has-text("Challenge")')
         if ((await ch.count()) && challenges < 6) {
           const slots = ph.page.locator('.slot:not([disabled])')
           const n = await slots.count()
@@ -383,7 +383,7 @@ async function main() {
     await solo.page.waitForFunction((i) => document.querySelectorAll('label.selfie')[i]?.querySelector('img'), i, { timeout: 120000 })
   }
   await solo.page.click('text=Continue without face recognition')
-  await solo.page.click('button.pink.big')
+  await solo.page.click('button.primary.big')
   await host2.page.waitForSelector('text=Join requests')
   await host2.page.click('button:has-text("Let in")')
   await solo.page.waitForSelector('text=Your photos')

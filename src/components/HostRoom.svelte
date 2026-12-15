@@ -33,7 +33,7 @@
 
 {#if failed}
   <div class="narrow col center" style="min-height:100dvh;justify-content:center">
-    <h2>😕 Could not open the room</h2>
+    <h2>Could not open the room</h2>
     <p class="err">{failed}</p>
     <button onclick={() => location.reload()}>Try again</button>
     <a href="#/">Back</a>
@@ -46,8 +46,8 @@
 
 {#if $ui.versionClash !== null}
   <div class="overlay">
-    <div class="panel col center" style="max-width:30rem;border-color:var(--yellow)">
-      <h2>⚠️ A phone runs a different version</h2>
+    <div class="panel col center" style="max-width:30rem;border-color:var(--accent)">
+      <h2>A phone runs a different version</h2>
       <div>This screen: <b>{versionFull(BUILD)}</b></div>
       <div>The phone: <b>{$ui.versionClash ? versionFull($ui.versionClash) : 'an older version'}</b></div>
       <div class="muted">

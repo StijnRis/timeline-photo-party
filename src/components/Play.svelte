@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { onMount } from 'svelte'
   import { ClientGame } from '../lib/client'
   import { describeNetError } from '../lib/net'
@@ -16,7 +17,7 @@
   const ui = game.ui
   const lib = new PhoneLibrary()
 
-  const SELFIE_STEPS = ['Look straight at the camera', 'Smile or pull a face 😄', 'Turn your head a little to the side']
+  const SELFIE_STEPS = ['Look straight at the camera', 'Smile or pull a face', 'Turn your head a little to the side']
 
   let name = $state(localStorage.getItem('tpp-name') ?? '')
   let role = $state<Role>('player')
@@ -137,7 +138,7 @@
 {#snippet roleSwitch()}
   {#if canSwitch && ($ui.me?.role === 'player' || $ui.snap?.settings.allowAudience)}
     <button type="button" class="ghost small" onclick={switchRole}>
-      {switchTo === 'audience' ? '👀 Switch to just watching' : '🎮 Switch to playing'}
+      {switchTo === 'audience' ? 'Switch to just watching' : 'Switch to playing'}
     </button>
   {/if}
 {/snippet}
@@ -145,7 +146,6 @@
 <div class="narrow col" style="min-height:100dvh">
   {#if $ui.stage === 'connecting' || ($ui.stage === 'joining' && !$ui.online)}
     <div class="center col" style="margin:auto">
-      <div style="font-size:3rem">📡</div>
       <h2>{$ui.online ? 'Joining…' : `Looking for room ${code}…`}</h2>
       <p class="muted">If this takes long, check the code and that the host screen is open.</p>
       {#if $ui.error}
@@ -166,7 +166,6 @@
     </div>
   {:else if $ui.stage === 'version'}
     <div class="center col" style="margin:auto">
-      <div style="font-size:3rem">🔄</div>
       <h2>Different version</h2>
       <div>This phone: <b>{versionFull(BUILD)}</b></div>
       <div>Host screen: <b>{versionFull($ui.hostBuild)}</b></div>
@@ -175,14 +174,12 @@
     </div>
   {:else if $ui.stage === 'denied' || $ui.stage === 'kicked'}
     <div class="center col" style="margin:auto">
-      <div style="font-size:3rem">🚫</div>
       <h2>{$ui.stage === 'kicked' ? 'You were removed from the room' : 'Could not join'}</h2>
       <p class="err">{$ui.reason}</p>
       <button onclick={() => location.reload()}>Try again</button>
     </div>
   {:else if $ui.stage === 'pending'}
     <div class="center col" style="margin:auto">
-      <div style="font-size:3rem">⏳</div>
       <h2>Waiting for the host to let you in…</h2>
     </div>
   {:else if $ui.stage === 'joining'}
@@ -194,15 +191,15 @@
           <input id="nm" bind:value={name} maxlength="20" required placeholder="Name" autocomplete="nickname" />
         </div>
         <div class="row">
-          <label class="row grow panel" style="padding:.7rem"><input type="radio" bind:group={role} value="player" /> 🎮 Play</label>
-          <label class="row grow panel" style="padding:.7rem"><input type="radio" bind:group={role} value="audience" /> 👀 Just watch</label>
+          <label class="row grow panel" style="padding:12px"><input type="radio" bind:group={role} value="player" /> Play</label>
+          <label class="row grow panel" style="padding:12px"><input type="radio" bind:group={role} value="audience" /> Just watch</label>
         </div>
         <div>
           <label for="pw">Room password (shown on the host screen)</label>
           <input id="pw" bind:value={password} inputmode="numeric" autocomplete="off" />
         </div>
       </div>
-      <button class="pink big" disabled={!name.trim()}>Join</button>
+      <button class="primary big" disabled={!name.trim()}>Join</button>
       {#if !$ui.online}<div class="err center">
           Connection lost, reconnecting…{#if $ui.error}
             ({describeNetError($ui.error)}){/if}
@@ -220,15 +217,15 @@
         <div class="row" style="gap:.6rem;flex-wrap:nowrap">
           {#each selfies as s, i}
             <label class="selfie" class:ok={s?.ok} class:bad={s && !s.ok} class:next={i === nextSlot}>
-              {#if s}<img src={s.url} alt="Selfie {i + 1}" />{:else}<span>🤳</span>{/if}
+              {#if s}<img src={s.url} alt="Selfie {i + 1}" />{:else}<Icon name="camera" size={24} />{/if}
               <small>{i + 1}</small>
               <input type="file" accept="image/*" capture="user" style="display:none" onchange={(e) => onSelfie(e, i)} disabled={selfieBusy} />
             </label>
           {/each}
         </div>
-        {#if nextSlot >= 0}<div style="color:var(--yellow)">
+        {#if nextSlot >= 0}<div style="color:var(--accent)">
             {taken === 0 ? 'Optional: ' : ''}Selfie {nextSlot + 1}: {SELFIE_STEPS[nextSlot]}. Tap the highlighted frame.
-          </div>{:else}<div style="color:var(--green)">✓ All three done. Tap a frame to retake one.</div>{/if}
+          </div>{:else}<div style="color:var(--green)">All three done. Tap a frame to retake one.</div>{/if}
         {#if selfieNote}<div class="muted" style="font-size:.85rem">{selfieNote}</div>{/if}
         {#if hadFailure && !skipFaces && filled >= 1}
           <button type="button" class="ghost small" onclick={() => (skipFaces = true)}>Face not found? Continue without face recognition</button>
@@ -237,7 +234,7 @@
           Your face is analysed on this phone. Only a list of numbers (not the pictures) goes to the host screen, and it is forgotten when the game ends.
         </div>
       </div>
-      <button class="pink big" disabled={selfieBusy}>{taken === 0 ? 'Ready, without selfies' : 'I’m ready'}</button>
+      <button class="primary big" disabled={selfieBusy}>{taken === 0 ? 'Ready, without selfies' : 'I’m ready'}</button>
       {@render roleSwitch()}
       {#if !$ui.online}<div class="err center">
           Connection lost, reconnecting…{#if $ui.error}
@@ -258,7 +255,7 @@
       <div class="row" style="justify-content:center;gap:.5rem">
         {@render roleSwitch()}
         {#if $ui.me.role === 'player'}<button type="button" class="ghost small" onclick={() => game.send({ t: 'role', role: 'player' })}>
-            🤳 Change my selfies
+            Change my selfies
           </button>{/if}
       </div>
       {#if tab === 'photos'}
@@ -277,14 +274,14 @@
     position: relative;
     flex: 1;
     aspect-ratio: 1;
-    border-radius: 16px;
-    border: 2px dashed var(--line);
+    border-radius: 12px;
+    border: 1px dashed var(--muted);
     display: grid;
     place-items: center;
     overflow: hidden;
     cursor: pointer;
     font-size: 2rem;
-    background: var(--bg2);
+    background: var(--raised);
   }
   .selfie img {
     width: 100%;
@@ -292,22 +289,24 @@
     object-fit: cover;
   }
   .selfie.ok {
-    border: 3px solid var(--green);
+    border: 2px solid var(--green);
   }
   .selfie.bad {
-    border: 3px solid var(--red);
+    border: 2px solid var(--red);
   }
   .selfie.next {
-    border-color: var(--yellow);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--yellow) 35%, transparent);
+    border-color: var(--accent);
+    box-shadow: none;
   }
   .selfie small {
     position: absolute;
-    top: 4px;
+    top: 8px;
     left: 8px;
     font-size: 0.8rem;
-    font-weight: 800;
-    color: #fff;
-    text-shadow: 0 1px 3px #000;
+    font-weight: 500;
+    color: var(--text);
+    background: var(--bg);
+    padding: 0 6px;
+    border-radius: 4px;
   }
 </style>

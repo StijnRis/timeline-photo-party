@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { describeNetError, joinLink } from '../lib/net'
   import type { HostGame, HostUpload } from '../lib/host'
   import { onMount } from 'svelte'
@@ -21,15 +22,15 @@
       : !players.length
         ? 'Nobody has joined yet: at least one player is needed.'
         : players.some((p) => !p.ready)
-          ? 'Waiting for everybody to be ready. Remove anyone who is stuck with ✕.'
-          : ''
+          ? 'Waiting for everybody to be ready. Remove anyone who is stuck with the cross.'
+          : '',
   )
   const audience = $derived($ui.snap.players.filter((p) => p.role === 'audience' && !p.pending))
   const pending = $derived($ui.snap.players.filter((p) => p.pending))
   const ix = $derived($ui.index)
   const st = $derived($ui.stats)
   const maxYear = $derived(Math.max(1, ...st.byPeriod.map((y) => y.count)))
-  const nameOf = (id: string) => (id === 'library' ? '📁 Folder' : ($ui.snap.players.find((p) => p.id === id)?.name ?? '?'))
+  const nameOf = (id: string) => (id === 'library' ? 'Folder' : ($ui.snap.players.find((p) => p.id === id)?.name ?? '?'))
   const sources = $derived(Object.entries(st.bySource).sort((a, b) => b[1].count - a[1].count))
   const prep = $derived($ui.prep)
   let now = $state(Date.now())
@@ -43,7 +44,14 @@
       ? Object.entries(prep.workers).map(([id, w]) => {
           const sec = Math.max(1, (now - prep.startedAt) / 1000)
           const rate = w.done / sec
-          return { id, name: id === 'library' ? '📁 Folder (this screen)' : nameOf(id), ...w, rate, left: w.done >= 3 && rate > 0 ? (w.total - w.done) / rate : null, working: w.done < w.total }
+          return {
+            id,
+            name: id === 'library' ? 'Folder (this screen)' : nameOf(id),
+            ...w,
+            rate,
+            left: w.done >= 3 && rate > 0 ? (w.total - w.done) / rate : null,
+            working: w.done < w.total,
+          }
         })
       : [],
   )
@@ -97,7 +105,7 @@
 
 <div class="wrap col">
   <div class="row" style="justify-content:space-between">
-    <div class="row" style="gap:.5rem"><span style="font-size:clamp(2rem, 6vw, 3.6rem);line-height:1">📸</span><h1 style="margin:0">Timeline Photo Party</h1></div>
+    <h1 class="brand" style="margin:0"><Icon name="camera" size={28} /> Timeline Photo Party</h1>
     <div class="row">
       <span class="tag" class:ok={$ui.net === 'ready'} class:bad={$ui.net === 'error'}>
         {$ui.net === 'ready'
@@ -116,14 +124,14 @@
       <div class="code" style="font-size:3.2rem">{game.code}</div>
       {#if $ui.snap.settings.password}<div class="muted">Password: <b class="code">{$ui.snap.settings.password}</b></div>{/if}
       <div class="row">
-        <button class="ghost small" onclick={copy}>{copied ? '✓ Copied' : 'Copy join link'}</button>
+        <button class="ghost small" onclick={copy}>{copied ? 'Copied' : 'Copy join link'}</button>
         <span class="muted" style="font-size:.8rem;word-break:break-all">{joinUrl}</span>
       </div>
     </div>
   </div>
 
   {#if pending.length}
-    <div class="panel col" style="border-color:var(--yellow)">
+    <div class="panel col" style="border-color:var(--accent)">
       <b>Join requests</b>
       {#each pending as p}
         <div class="row">
@@ -143,14 +151,14 @@
         {#if $ui.avatars[p.id]}<img class="avatar" src={$ui.avatars[p.id]} alt="" />{:else}<div class="avatar">{p.name[0]}</div>{/if}
         <span class="grow"><b>{p.name}</b></span>
         <span class="tag" class:ok={p.connected} class:bad={!p.connected}>{p.connected ? 'online' : 'offline'}</span>
-        <span class="tag" class:ok={p.ready}>{p.ready ? '✓ ready' : 'setting up profile…'}</span>
-        <span class="tag">📷️ {p.photosReady} photos</span>
-        <button class="ghost small" onclick={() => game.kick(p.id)} aria-label="Remove {p.name}">✕</button>
+        <span class="tag" class:ok={p.ready}>{p.ready ? 'ready' : 'setting up profile…'}</span>
+        <span class="tag">{p.photosReady} photos</span>
+        <button class="ghost small" onclick={() => game.kick(p.id)} aria-label="Remove {p.name}"><Icon name="x" /></button>
       </div>
     {:else}
       <div class="muted">Waiting for players to join…</div>
     {/each}
-    {#if audience.length}<div class="muted">👀 {audience.length} spectator(s): {audience.map((a) => a.name).join(', ')}</div>{/if}
+    {#if audience.length}<div class="muted">{audience.length} spectator(s): {audience.map((a) => a.name).join(', ')}</div>{/if}
   </div>
 
   {#if uploading.length}
@@ -184,11 +192,11 @@
       <h3 style="margin:0">Photos</h3>
       <div class="row">
         <label class="btn small" style="cursor:pointer">
-          📁 Load a photo folder
+          <Icon name="folder" /> Load a photo folder
           <input type="file" multiple webkitdirectory style="display:none" onchange={pickFolder} />
         </label>
-        <label class="btn small ghost" style="cursor:pointer;background:transparent;color:var(--text);border:2px solid var(--line)">
-          🖼️ Pick photos
+        <label class="btn small ghost" style="cursor:pointer">
+          <Icon name="image" /> Pick photos
           <input type="file" multiple accept="image/*" style="display:none" onchange={pickFolder} />
         </label>
         {#if ix.running}<button class="ghost small" onclick={() => game.cancelIndex()}>Stop</button>{/if}
@@ -268,9 +276,9 @@
 
   {#if $ui.log.length}
     <details class="panel" open={problems > 0}>
-      <summary>Event log ({$ui.log.length}){problems ? ` ⚠${problems}` : ''}</summary>
+      <summary>Event log ({$ui.log.length}){problems ? ` (${problems} problems)` : ''}</summary>
       {#each [...$ui.log].reverse().slice(0, 30) as l}
-        <div style="font-size:.85rem;color:{l.level === 'error' ? 'var(--red)' : l.level === 'warn' ? 'var(--yellow)' : 'var(--muted)'}">
+        <div style="font-size:.85rem;color:{l.level === 'error' ? 'var(--red)' : l.level === 'warn' ? 'var(--accent)' : 'var(--muted)'}">
           {hhmm(l.at)}
           {l.msg}
         </div>
@@ -281,8 +289,8 @@
   {#if $ui.error}<div class="err">{$ui.error}</div>{/if}
   <!-- the title sits on a wrapper: disabled buttons do not always show their own tooltip -->
   <span class="col" title={startBlocked}>
-    <button class="pink big" disabled={!!startBlocked} onclick={() => game.startGame()}>
-      {$ui.starting ? 'Picking photos…' : '🎉 Start the game'}
+    <button class="primary big" disabled={!!startBlocked} onclick={() => game.startGame()}>
+      {$ui.starting ? 'Picking photos…' : 'Start the game'}
     </button>
   </span>
   {#if startBlocked && !$ui.starting}<div class="muted center">{startBlocked}</div>{/if}
@@ -292,7 +300,7 @@
   <div class="prep col center">
     <h1>Getting the photos ready…</h1>
     <div class="slide">
-      {#if $ui.slide}<img src={$ui.slide} alt="" />{:else}<span style="font-size:4rem">📸</span>{/if}
+      {#if $ui.slide}<img src={$ui.slide} alt="" />{:else}<Icon name="camera" size={48} />{/if}
     </div>
     <div class="bar" style="width:min(90vw,520px)"><i style="width:{(prep.done / Math.max(1, prep.total)) * 100}%"></i></div>
     <div class="muted">Looking through {prep.done}/{prep.total} photos picked from across the years and places {prepEta}</div>
@@ -302,8 +310,13 @@
         {#each prepWorkers as w (w.id)}
           <div class="col" style="gap:.2rem">
             <div class="row" style="justify-content:space-between">
-              <span><b>{w.name}</b> {#if w.working}<span class="tag ok">working</span>{:else}<span class="tag">done</span>{/if}</span>
-              <span>{w.done}/{w.total} · {w.rate.toFixed(1)} photos/s · {w.working ? (w.left == null ? 'estimating…' : `~${fmtSecs(w.left)} left`) : 'finished'}</span>
+              <span>
+                <b>{w.name}</b>
+                {#if w.working}<span class="tag ok">working</span>{:else}<span class="tag">done</span>{/if}
+              </span>
+              <span>
+                {w.done}/{w.total} · {w.rate.toFixed(1)} photos/s · {w.working ? (w.left == null ? 'estimating…' : `~${fmtSecs(w.left)} left`) : 'finished'}
+              </span>
             </div>
             <div class="bar"><i style="width:{(w.done / Math.max(1, w.total)) * 100}%"></i></div>
           </div>
@@ -320,7 +333,7 @@
         </div>
       </div>
     {/if}
-    <button class="pink big" onclick={() => game.startGame()}>▶ Start now with the photos that are ready</button>
+    <button class="primary big" onclick={() => game.startGame()}><Icon name="play" /> Start now with the photos that are ready</button>
   </div>
 {/if}
 
@@ -332,8 +345,8 @@
     background: var(--bg);
     justify-content: center;
     align-items: center;
-    gap: 1rem;
-    padding: 1rem;
+    gap: 16px;
+    padding: 16px;
     text-align: center;
   }
   .workers {
@@ -357,8 +370,7 @@
     max-width: 100%;
     max-height: 100%;
     border-radius: 16px;
-    box-shadow: 0 8px 30px #0008;
-    animation: pop 0.4s;
+    animation: pop 0.4s var(--ease);
   }
   .tiles {
     display: grid;
@@ -366,16 +378,18 @@
     gap: 0.6rem;
   }
   .tile {
-    background: var(--bg2);
+    background: var(--raised);
     border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 0.7rem;
+    border-radius: 12px;
+    padding: 12px;
     display: flex;
     flex-direction: column;
     align-items: center;
   }
   .tile b {
-    font-size: 1.6rem;
+    font-family: var(--mono);
+    font-size: 1.5rem;
+    font-weight: 500;
     text-align: center;
   }
   .tile b:has(+ span) {
@@ -402,7 +416,7 @@
   }
   .colbar i {
     width: 100%;
-    background: linear-gradient(var(--pink), var(--yellow));
+    background: var(--accent);
     border-radius: 4px 4px 0 0;
     display: block;
   }
@@ -411,7 +425,8 @@
     top: 100%;
     left: 50%;
     transform: translateX(-50%);
-    font-size: 0.6rem;
+    font-family: var(--mono);
+    font-size: 0.75rem;
     color: var(--muted);
   }
   table {
@@ -427,8 +442,8 @@
   }
   th {
     color: var(--muted);
-    font-weight: 600;
-    font-size: 0.78rem;
+    font-weight: 500;
+    font-size: 0.8125rem;
   }
   details summary {
     cursor: pointer;

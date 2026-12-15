@@ -16,14 +16,14 @@
 
 <div class="col">
   <fieldset>
-    <legend>🎮 Rules</legend>
+    <legend>Rules</legend>
     <div class="grid">
       <div class="field wide">
         <label for="gm">Game mode</label>
         <select id="gm" value={s.gameMode} onchange={(e) => game.setSettings({ gameMode: (e.target as HTMLSelectElement).value as GameMode })}>
-          <option value="timeline">🗓️ Timeline: place the photo by date</option>
-          <option value="map">📍 Map: your cards sit on a map, pin the new one closer than all of them</option>
-          <option value="versus">📍 Map versus: everybody pins at once, closest wins</option>
+          <option value="timeline">Timeline: place the photo by date</option>
+          <option value="map">Map: your cards sit on a map, pin the new one closer than all of them</option>
+          <option value="versus">Map versus: everybody pins at once, closest wins</option>
         </select>
         {#if s.gameMode !== 'timeline'}<small>
             Map modes only use photos with GPS location data (EXIF). Photos without one are skipped. Phones then send each photo's location to this screen as
@@ -77,7 +77,7 @@
   </fieldset>
 
   <fieldset>
-    <legend>🖼️ Photos</legend>
+    <legend>Photos</legend>
     <div class="grid">
       <div class="field">
         <label for="ld">Photos in the game</label><input id="ld" type="number" min="10" max="2000" value={s.deckSize} onchange={num('deckSize')} /><small>
@@ -105,12 +105,12 @@
       </div>
       <label class="field check wide">
         <input type="checkbox" checked={s.famous} onchange={(e) => game.setSettings({ famous: (e.target as HTMLInputElement).checked })} />
-        <span
-          >Play with famous pictures instead of our own photos<small
-            >Thousands of well-known paintings and photographs from Wikimedia Commons, placed by year. Nobody has to share photos. Timeline game only; this
-            screen needs internet.</small
-          ></span
-        >
+        <span>
+          Play with famous pictures instead of our own photos<small>
+            Thousands of well-known paintings and photographs from Wikimedia Commons, placed by year. Nobody has to share photos. Timeline game only; this
+            screen needs internet.
+          </small>
+        </span>
       </label>
       <label class="field check">
         <input type="checkbox" checked={s.allowFileDates} onchange={(e) => game.setSettings({ allowFileDates: (e.target as HTMLInputElement).checked })} />
@@ -120,7 +120,7 @@
   </fieldset>
 
   <fieldset>
-    <legend>🔒 Room</legend>
+    <legend>Room</legend>
     <div class="grid">
       <label class="field check">
         <input type="checkbox" checked={s.requireApproval} onchange={(e) => game.setSettings({ requireApproval: (e.target as HTMLInputElement).checked })} />
@@ -145,18 +145,18 @@
 <style>
   fieldset {
     border: 1px solid var(--line);
-    border-radius: 16px;
-    padding: 0.8rem 1rem 1rem;
+    border-radius: 12px;
+    padding: 12px 16px 16px;
     margin: 0;
   }
   legend {
     padding: 0 0.5rem;
-    font-weight: 800;
+    font-weight: 500;
   }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-    gap: 0.9rem 1rem;
+    gap: 16px;
   }
   .field {
     display: flex;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import type { CardPub } from '../lib/types'
   import { fmtDate } from '../lib/format'
 
@@ -97,10 +98,10 @@
         onclick={() => onpick?.(slot)}
         aria-label={`Place at position ${slot + 1}`}
       >
-        {#if selected === slot}<span class="pin">📍</span>{:else if interactive}<span class="plus">+</span>{/if}
+        {#if selected === slot}<span class="pin"><Icon name="pin" /></span>{:else if interactive}<span class="plus">+</span>{/if}
         {#if vertical}<span class="bound">{bounds(slot)}</span>{/if}
         {#each marks.filter((m) => m.slot === slot) as m}
-          <span class="mark" style="background:{m.color ?? 'var(--blue)'}">{m.label}</span>
+          <span class="mark" style="background:{m.color ?? 'var(--text)'}">{m.label}</span>
         {/each}
         {#if votes[slot]}
           <span class="votes" style="height:{20 + (votes[slot] / maxVotes) * 30}px" title="{votes[slot]} votes">{votes[slot]}</span>
@@ -121,7 +122,7 @@
   .tl {
     display: flex;
     align-items: stretch;
-    gap: 6px;
+    gap: 8px;
     overflow-x: auto;
     flex-wrap: nowrap;
     padding: 8px 4px 12px;
@@ -133,12 +134,12 @@
   .card {
     flex: none;
     background: var(--card);
-    border: 2px solid var(--line);
-    border-radius: 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
     overflow: hidden;
     width: clamp(170px, 15vw, 260px);
     text-align: center;
-    animation: pop 0.3s;
+    animation: pop 0.3s var(--ease);
   }
   .vertical .card {
     width: 100%;
@@ -148,7 +149,7 @@
     width: 100%;
     height: clamp(120px, 14vh, 200px);
     object-fit: contain;
-    background: #0006;
+    background: var(--bg);
   }
   .big .card {
     width: auto;
@@ -178,7 +179,8 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    font-size: 0.65rem;
+    font-family: var(--mono);
+    font-size: 0.75rem;
     color: var(--muted);
     white-space: nowrap;
   }
@@ -215,12 +217,13 @@
   }
   .card.hl {
     border-color: var(--green);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 40%, transparent);
+    box-shadow: 0 0 0 1px var(--green);
   }
   .d {
-    padding: 0.5em;
-    font-weight: 700;
-    font-size: 0.95rem;
+    padding: 8px;
+    font-family: var(--mono);
+    font-size: 0.875rem;
+    color: var(--accent);
   }
   .slot {
     flex: none;
@@ -228,11 +231,11 @@
     width: 38px;
     min-height: 52px;
     padding: 0;
-    border-radius: 12px;
+    border-radius: 8px;
     background: transparent;
-    border: 2px dashed var(--line);
+    border: 1px dashed var(--muted);
     color: var(--muted);
-    font-size: 1.3rem;
+    font-size: 1.25rem;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -254,15 +257,15 @@
     cursor: default;
   }
   .slot.sel {
-    background: var(--pink);
-    border: 2px solid var(--pink);
-    color: #fff;
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    color: #1a1306;
   }
   .mark {
-    font-size: 0.65rem;
-    font-weight: 800;
-    color: #14102b;
-    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: #1a1306;
+    border-radius: 4px;
     padding: 1px 5px;
     white-space: nowrap;
   }
@@ -272,11 +275,11 @@
     left: 50%;
     transform: translateX(-50%);
     min-width: 22px;
-    background: var(--blue);
-    color: #14102b;
+    background: var(--text);
+    color: var(--bg);
     font-size: 0.75rem;
-    font-weight: 800;
-    border-radius: 6px 6px 0 0;
+    font-weight: 500;
+    border-radius: 4px 4px 0 0;
     display: grid;
     place-items: end center;
     padding-bottom: 1px;

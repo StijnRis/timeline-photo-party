@@ -30,16 +30,12 @@
     text-align: center;
   }
   b {
+    font-family: var(--mono);
+    font-weight: 500;
     font-size: 2rem;
     font-variant-numeric: tabular-nums;
   }
   .low b {
     color: var(--red);
-    animation: pulse 0.5s infinite alternate;
-  }
-  @keyframes pulse {
-    to {
-      transform: scale(1.15);
-    }
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { describeNetError, joinLink } from '../lib/net'
   import { HostGame } from '../lib/host'
   import { fmtDate, fmtTime } from '../lib/format'
@@ -24,7 +25,7 @@
   const hasTimeline = $derived(mode === 'timeline')
   const cardMap = $derived(mode === 'map')
   const versus = $derived(mode === 'versus')
-  const PALETTE = ['#ff4fa3', '#4fd1ff', '#ffd84f', '#7dff8a', '#c58bff', '#ff9a4f', '#4fffd8', '#ff6b6b']
+  const PALETTE = ['#f0a23b', '#5aa9e6', '#4cc38a', '#e5484d', '#b48ead', '#e0c75a', '#4fb8b0', '#c9c3b8']
   const colorOf = (id: string) =>
     PALETTE[
       Math.max(
@@ -38,15 +39,13 @@
     const r = snap.reveal
     if (cardMap && active) {
       for (const c of active.cards)
-        if (c.gps && c.id !== r?.photoId) out.push({ lat: c.gps.lat, lon: c.gps.lon, label: String(new Date(c.date).getFullYear()), color: '#4fd1ff' })
+        if (c.gps && c.id !== r?.photoId) out.push({ lat: c.gps.lat, lon: c.gps.lon, label: String(new Date(c.date).getFullYear()), color: '#8a847a' })
     }
     if (snap.phase === 'reveal' && r?.map) {
-      r.map.guesses.forEach((g, i) =>
-        out.push({ lat: g.lat, lon: g.lon, color: colorOf(g.id), label: `${i === 0 && versus ? '🏆 ' : ''}${name(g.id)} · ${fmtKm(g.km)}` }),
-      )
-      out.push({ lat: r.map.lat, lon: r.map.lon, color: '#ffd84f', label: 'Here!', truth: true })
+      r.map.guesses.forEach((g) => out.push({ lat: g.lat, lon: g.lon, color: colorOf(g.id), label: `${name(g.id)} · ${fmtKm(g.km)}` }))
+      out.push({ lat: r.map.lat, lon: r.map.lon, color: '#f0a23b', label: 'Here', truth: true })
     } else if (cardMap && snap.turn?.pin) {
-      out.push({ lat: snap.turn.pin.lat, lon: snap.turn.pin.lon, color: '#ff4fa3', label: `${active?.name ?? ''}’s pin` })
+      out.push({ lat: snap.turn.pin.lat, lon: snap.turn.pin.lon, color: '#f0a23b', label: `${active?.name ?? ''}’s pin` })
     }
     return out
   })
@@ -91,15 +90,15 @@
   const marks = $derived(
     snap.phase === 'turn' || snap.phase === 'challenge'
       ? [
-          ...(snap.turn?.slot != null && snap.turn.locked ? [{ slot: snap.turn.slot, label: name(snap.turn.activeId), color: 'var(--pink)' }] : []),
-          ...(snap.turn?.challenges.map((c) => ({ slot: c.slot, label: `⚡ ${name(c.id)}`, color: 'var(--yellow)' })) ?? []),
+          ...(snap.turn?.slot != null && snap.turn.locked ? [{ slot: snap.turn.slot, label: name(snap.turn.activeId), color: 'var(--accent)' }] : []),
+          ...(snap.turn?.challenges.map((c) => ({ slot: c.slot, label: name(c.id), color: 'var(--text)' })) ?? []),
         ]
       : snap.phase === 'reveal' && snap.reveal
         ? [
             ...(snap.reveal.slot != null
               ? [{ slot: snap.reveal.slot, label: name(snap.turn?.activeId), color: snap.reveal.correct ? 'var(--green)' : 'var(--red)' }]
               : []),
-            ...snap.reveal.challengerResults.map((c) => ({ slot: c.slot, label: `⚡ ${name(c.id)}`, color: c.correct ? 'var(--green)' : 'var(--red)' })),
+            ...snap.reveal.challengerResults.map((c) => ({ slot: c.slot, label: name(c.id), color: c.correct ? 'var(--green)' : 'var(--red)' })),
           ]
         : [],
   )
@@ -145,15 +144,15 @@
 
   {#if snap.phase === 'finished'}
     <div class="panel center col" style="margin:auto;max-width:720px;width:100%">
-      <div style="font-size:4rem">🏆</div>
-      <h1>{snap.winnerIds.map(name).join(' & ') || 'Nobody'} {snap.winnerIds.length > 1 ? 'win' : 'wins'}!</h1>
+      <Icon name="trophy" size={48} />
+      <h1>{snap.winnerIds.map(name).join(' & ') || 'Nobody'} {snap.winnerIds.length > 1 ? 'win' : 'wins'}</h1>
       {#each ranking as p, i}
         <div class="row" style="justify-content:space-between;font-size:1.3rem">
           <span>{i + 1}. {p.name}</span><b>{p.cards.length} cards</b>
         </div>
       {/each}
       <div class="row" style="justify-content:center">
-        <button class="pink" onclick={() => game.playAgain()}>Play again with new photos</button>
+        <button class="primary" onclick={() => game.playAgain()}>Play again with new photos</button>
         <button class="ghost" onclick={newGame}>New game</button>
       </div>
     </div>
@@ -164,14 +163,14 @@
           <div class="ask">
             {#if snap.phase === 'lightning' || snap.phase === 'lightning-reveal'}
               <div class="center">
-                <h2>⚡ Lightning round: guess the year!</h2>
+                <h2>Lightning round: guess the year</h2>
                 <div class="muted">Tied: {snap.lightning?.contenders.map(name).join(', ')}</div>
               </div>
             {:else if snap.phase === 'turn'}
               <div class="row" style="justify-content:center;gap:1.5rem">
                 {#if active}{#if $ui.avatars[active.id]}<img class="avatar lg" src={$ui.avatars[active.id]} alt="" />{/if}{/if}
                 <h2 style="margin:0;font-size:2rem">
-                  {#if versus}📍 Where was this photo taken?{:else if cardMap}{active ? `${active.name}, where was this taken?` : 'Waiting…'}{:else}{active
+                  {#if versus}Where was this photo taken?{:else if cardMap}{active ? `${active.name}, where was this taken?` : 'Waiting…'}{:else}{active
                       ? `${active.name}, where does this go?`
                       : 'Waiting…'}{/if}
                 </h2>
@@ -179,14 +178,14 @@
               </div>
             {:else if snap.phase === 'challenge'}
               <div class="row" style="justify-content:center;gap:1.5rem">
-                <h2 style="margin:0;font-size:2rem">{versus ? '📍 Last pins…' : `⚡ Think ${active?.name} is wrong? Challenge now!`}</h2>
+                <h2 style="margin:0;font-size:2rem">{versus ? 'Last pins…' : `Think ${active?.name} is wrong? Challenge now`}</h2>
                 {#if snap.turn}<Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />{/if}
               </div>
             {/if}
 
             {#if versus && (snap.phase === 'turn' || snap.phase === 'challenge') && snap.turn}
               <div class="center muted">
-                📍 Pinned {snap.turn.guessed.length}/{seated.length}: {snap.turn.guessed.map(name).join(', ') || 'nobody yet'}
+                Pinned {snap.turn.guessed.length}/{seated.length}: {snap.turn.guessed.map(name).join(', ') || 'nobody yet'}
               </div>
             {/if}
           </div>
@@ -194,12 +193,12 @@
             <img class="mystery" src={$ui.currentUrl} alt="Mystery card to place on the timeline" />
           {:else if snap.loadError}
             <div class="status err-box">
-              <div style="font-size:2.4rem">⚠️</div>
+              <Icon name="alert" size={40} />
               <b>Could not get this photo</b>
               <div>{snap.loadError}</div>
               <div class="row" style="justify-content:center">
                 <button onclick={() => eng.retryLoad()}>Try again</button>
-                <button class="pink" onclick={() => eng.skipPhoto()}>Use another photo</button>
+                <button class="primary" onclick={() => eng.skipPhoto()}>Use another photo</button>
               </div>
             </div>
           {:else if snap.loading}
@@ -215,7 +214,7 @@
             </div>
           {:else if snap.notice}
             <div class="status">
-              <div style="font-size:2.4rem">⏳</div>
+              <Icon name="hourglass" size={40} />
               <b>{snap.notice}</b>
               {#if active}<div class="muted">Next up: {active.name}</div>{/if}
               <button class="ghost small" onclick={() => eng.skipTurn()}>Skip {active?.name ?? 'this player'}</button>
@@ -230,9 +229,9 @@
               {#if r.hasTime}<div class="muted">Taken at {fmtTime(r.date)}</div>{/if}
               {#if !versus}
                 <div class="verdict">
-                  {#if r.correct}✅ Correct! {name(snap.turn?.activeId)} keeps it
-                  {:else if r.stolen}🏴‍☠️ {name(r.awardedTo)} steals it!
-                  {:else}❌ Nope, the card is gone{/if}
+                  {#if r.correct}Correct. {name(snap.turn?.activeId)} keeps it
+                  {:else if r.stolen}{name(r.awardedTo)} steals it
+                  {:else}Wrong. The card is gone{/if}
                 </div>
               {/if}
               {#if cardMap && r.map}
@@ -244,7 +243,7 @@
               {/if}
               {#if versus}
                 <div class="verdict" class:mapv={!r.map?.winnerId} style="color:var(--green)">
-                  {#if r.map?.winnerId}📍 {name(r.map.winnerId)} was closest ({fmtKm(r.map.guesses[0].km)})!{:else}📍 Nobody pinned the map{/if}
+                  {#if r.map?.winnerId}{name(r.map.winnerId)} was closest ({fmtKm(r.map.guesses[0].km)}){:else}Nobody pinned the map{/if}
                 </div>
               {/if}
               {#if r.faces.length}<div class="muted">In this photo: {r.faces.map(name).join(', ')}</div>{/if}
@@ -256,7 +255,7 @@
             <div class="reveal ok">
               <div class="date">{fmtDate(r.date)}</div>
               {#each r.guesses as g}<div>{name(g.id)}: {g.diff === Infinity ? 'no guess' : g.year}</div>{/each}
-              <div class="verdict">🏆 {r.winners.map(name).join(' & ')}</div>
+              <div class="verdict">{r.winners.map(name).join(' & ')}</div>
             </div>
           {/if}
           <div class="actions row">
@@ -264,11 +263,11 @@
               <button class="ghost" onclick={() => eng.advance()}>{snap.phase === 'turn' && hasTimeline ? 'Lock in now' : 'Reveal now'}</button>
               <button class="ghost" onclick={() => eng.skipTurn()}>Skip turn</button>
             {:else if snap.phase === 'reveal'}
-              <button class="pink big" onclick={() => eng.advance()}>Next ▶</button>
+              <button class="primary big" onclick={() => eng.advance()}>Next <Icon name="play" /></button>
             {:else if snap.phase === 'lightning'}
               <button class="ghost" onclick={() => eng.advance()}>Reveal now</button>
             {:else if snap.phase === 'lightning-reveal'}
-              <button class="pink big" onclick={() => eng.advance()}>Continue ▶</button>
+              <button class="primary big" onclick={() => eng.advance()}>Continue <Icon name="play" /></button>
             {/if}
           </div>
         </div>
@@ -309,11 +308,13 @@
 
       <aside class="col">
         <div class="toolbar row">
-          <button class={snap.paused ? 'pink small' : 'ghost small'} onclick={() => game.togglePause()} title="Pause (P)">{snap.paused ? '▶' : '⏸'}</button>
-          <button class="ghost small" onclick={() => (sidebar = sidebar ? null : 'settings')} title="Settings and log">
-            ⚙{problems ? ` ⚠${problems}` : ''}
+          <button class={snap.paused ? 'primary small' : 'ghost small'} onclick={() => game.togglePause()} title="Pause (P)" aria-label="Pause">
+            <Icon name={snap.paused ? 'play' : 'pause'} />
           </button>
-          <button class="ghost small" onclick={() => (showQr = !showQr)} title="Join">📱</button>
+          <button class="ghost small" onclick={() => (sidebar = sidebar ? null : 'settings')} title="Settings and log" aria-label="Settings and log">
+            <Icon name="sliders" />{#if problems}<Icon name="alert" /> {problems}{/if}
+          </button>
+          <button class="ghost small" onclick={() => (showQr = !showQr)} title="Join" aria-label="Join"><Icon name="smartphone" /></button>
           <button
             class="ghost small"
             onclick={() => {
@@ -322,15 +323,16 @@
               if (!muted) play('lock')
             }}
             title={muted ? 'Unmute sounds' : 'Mute sounds'}
+            aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
           >
-            {muted ? '🔇' : '🔊'}
+            <Icon name={muted ? 'mute' : 'volume'} />
           </button>
-          <button class="ghost small" onclick={fullscreen} title="Fullscreen">⛶</button>
+          <button class="ghost small" onclick={fullscreen} title="Fullscreen" aria-label="Fullscreen"><Icon name="fullscreen" /></button>
           {#if confirmEnd}
-            <button class="pink small" onclick={() => eng.endNow()}>Really end</button>
+            <button class="primary small" onclick={() => eng.endNow()}>Really end</button>
             <button class="ghost small" onclick={() => (confirmEnd = false)}>Cancel</button>
           {:else}
-            <button class="ghost small" onclick={() => (confirmEnd = true)} title="End game">⏹</button>
+            <button class="ghost small" onclick={() => (confirmEnd = true)} title="End game" aria-label="End game"><Icon name="stop" /></button>
           {/if}
         </div>
         {#each seated as p (p.id)}
@@ -339,14 +341,14 @@
               {#if $ui.avatars[p.id]}<img class="avatar" src={$ui.avatars[p.id]} alt="" />{:else}<div class="avatar">{p.name[0]}</div>{/if}
               <b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{p.name}</b>
               {#if !p.connected}<span class="tag bad">offline</span>{/if}
-              {#if hasTimeline}<span class="tag">⚡{p.tokens}</span>{/if}
+              {#if hasTimeline}<span class="tag">{p.tokens} tokens</span>{/if}
               <b style="font-size:1.4rem">{p.cards.length}</b>
             </div>
             <Timeline cards={p.cards} urls={$ui.urls} compact highlight={snap.reveal?.cardsTo.includes(p.id) ? snap.reveal.photoId : null} />
           </div>
         {/each}
         {#if snap.players.some((p) => p.role === 'audience' && !p.pending)}
-          <div class="muted center">👀 {snap.players.filter((p) => p.role === 'audience' && !p.pending).length} watching</div>
+          <div class="muted center">{snap.players.filter((p) => p.role === 'audience' && !p.pending).length} watching</div>
         {/if}
       </aside>
     </main>
@@ -354,26 +356,31 @@
 
   {#if snap.paused}
     <div class="pause" role="alertdialog" aria-label="Game paused">
-      <div style="font-size:4rem">⏸</div>
+      <Icon name="pause" size={48} />
       <h1>Paused</h1>
-      <button class="pink big" onclick={() => game.togglePause()}>▶ Resume</button>
+      <button class="primary big" onclick={() => game.togglePause()}><Icon name="play" /> Resume</button>
     </div>
   {/if}
 
   {#if sidebar}
     <aside class="side panel" aria-label="Settings and log">
       <div class="row" style="flex-wrap:nowrap">
-        <button class={sidebar === 'settings' ? 'pink small' : 'ghost small'} onclick={() => (sidebar = 'settings')}>⚙ Settings</button>
-        <button class={sidebar === 'log' ? 'pink small' : 'ghost small'} onclick={() => (sidebar = 'log')}>📋 Log{problems ? ` ⚠${problems}` : ''}</button>
+        <button class={sidebar === 'settings' ? 'primary small' : 'ghost small'} onclick={() => (sidebar = 'settings')}>
+          <Icon name="sliders" /> Settings
+        </button>
+        <button class={sidebar === 'log' ? 'primary small' : 'ghost small'} onclick={() => (sidebar = 'log')}>
+          <Icon name="list" /> Log{#if problems}
+            <Icon name="alert" /> {problems}{/if}
+        </button>
         <span class="grow"></span>
-        <button class="ghost small" onclick={() => (sidebar = null)} aria-label="Close">✕</button>
+        <button class="ghost small" onclick={() => (sidebar = null)} aria-label="Close"><Icon name="x" /></button>
       </div>
       {#if sidebar === 'settings'}
         <div class="row">
           <b class="code">{game.code}</b>
           <span class="tag">Turn {snap.turn?.n ?? '–'}</span>
-          <span class="tag">🃏 {snap.deckRemaining} photos left</span>
-          <span class="tag">{mode === 'versus' ? '📍 map versus' : mode === 'map' ? '📍 map' : '🗓️ timeline'}</span>
+          <span class="tag">{snap.deckRemaining} photos left</span>
+          <span class="tag">{mode === 'versus' ? 'map versus' : mode === 'map' ? 'map' : 'timeline'}</span>
           <span class="tag">first to {snap.settings.cardsToWin} cards</span>
         </div>
         <div class="muted" style="font-size:.8rem">Changes apply right away. Some settings only affect the next turn or photo.</div>
@@ -413,15 +420,12 @@
     inset: 0 0 auto 0;
     z-index: 2;
     padding: 0.8rem 1rem 2.5rem;
-    background: linear-gradient(#000c, transparent);
+    background: linear-gradient(var(--bg), transparent);
     display: flex;
     flex-direction: column;
     gap: 0.3rem;
     align-items: center;
     pointer-events: none;
-  }
-  .ask :global(h2) {
-    text-shadow: 0 2px 8px #000;
   }
   .actions {
     position: absolute;
@@ -474,8 +478,8 @@
     position: relative;
     display: grid;
     place-items: center;
-    background: #0008;
-    border-radius: 20px;
+    background: var(--card);
+    border-radius: 16px;
     overflow: hidden;
     min-height: 0;
     flex: 1;
@@ -516,8 +520,8 @@
     width: 48px;
     height: 48px;
     border-radius: 50%;
-    border: 5px solid var(--line);
-    border-top-color: var(--pink);
+    border: 3px solid var(--line);
+    border-top-color: var(--accent);
     animation: spin 1s linear infinite;
   }
   @keyframes spin {
@@ -528,7 +532,7 @@
   .pause {
     position: fixed;
     inset: 0;
-    background: #0b0820e8;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -542,20 +546,20 @@
     top: 0;
     bottom: 0;
     width: min(440px, 100vw);
-    border-radius: 20px 0 0 20px;
+    border-radius: 16px 0 0 16px;
     overflow-y: auto;
     z-index: 30;
     font-size: 0.85rem;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    background: var(--bg2);
+    background: var(--raised);
   }
   .side :global(.field label) {
     font-size: 0.85rem;
   }
   .line.warn {
-    color: var(--yellow);
+    color: var(--accent);
   }
   .line.error {
     color: var(--red);
@@ -566,27 +570,28 @@
     inset: auto 0 0 0;
     padding: 1rem;
     text-align: center;
-    background: linear-gradient(transparent, #000d 40%);
-    animation: pop 0.3s;
+    background: linear-gradient(transparent, var(--bg) 40%);
+    animation: pop 0.3s var(--ease);
   }
   .date {
+    font-family: var(--mono);
     font-size: clamp(2rem, 5vw, 3.4rem);
-    font-weight: 900;
+    font-weight: 500;
+    color: var(--accent);
   }
   .verdict {
     font-size: 1.4rem;
-    font-weight: 800;
+    font-weight: 500;
     color: var(--red);
   }
   .reveal.ok .verdict {
     color: var(--green);
   }
   .reveal.steal .verdict {
-    color: var(--yellow);
+    color: var(--accent);
   }
   .player.act {
-    border-color: var(--pink);
-    box-shadow: 0 0 0 2px var(--pink);
+    border-color: var(--accent);
   }
   .player {
     padding: 0.7rem;

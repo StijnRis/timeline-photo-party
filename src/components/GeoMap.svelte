@@ -34,7 +34,7 @@
   const dot = (color: string, truth?: boolean) =>
     L.divIcon({
       className: 'gm-icon',
-      html: `<span class="gm-dot" style="background:${color}">${truth ? '⭐' : ''}</span>`,
+      html: `<span class="gm-dot${truth ? ' truth' : ''}" style="background:${color}"></span>`,
       iconSize: [0, 0],
     })
 
@@ -90,9 +90,9 @@
 <style>
   .geomap {
     width: 100%;
-    border-radius: 16px;
+    border-radius: 12px;
     overflow: hidden;
-    background: #1c1840;
+    background: var(--card);
     z-index: 0;
     position: relative;
   }
@@ -102,17 +102,20 @@
     height: 18px;
     margin: -9px 0 0 -9px;
     border-radius: 50%;
-    border: 3px solid #fff;
-    box-shadow: 0 0 6px #000a;
+    border: 2px solid var(--text);
     display: grid;
     place-items: center;
-    font-size: 11px;
+  }
+  :global(.gm-dot.truth) {
+    width: 26px;
+    height: 26px;
+    margin: -13px 0 0 -13px;
   }
   :global(.gm-tip) {
-    background: #14102b;
-    color: #fff;
+    background: var(--bg);
+    color: var(--text);
     border: 0;
-    font-weight: 800;
+    font-weight: 500;
     font-size: 12px;
     box-shadow: none;
     padding: 1px 6px;

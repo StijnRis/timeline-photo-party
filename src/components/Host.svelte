@@ -20,7 +20,6 @@
   <HostRoom {game} />
 {:else}
   <div class="narrow col center" style="min-height:100dvh;justify-content:center">
-    <div style="font-size:3rem">🔄</div>
     <h2>Opening the room…</h2>
   </div>
 {/if}

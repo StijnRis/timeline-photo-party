@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import type { ClientGame } from '../lib/client'
   import type { PhoneLibrary } from '../lib/phone'
 
@@ -44,7 +45,7 @@
   </p>
   {#if needGps}
     <p class="muted" style="margin:0">
-      📍 This game uses a map: only photos with a <b>location</b> work. Turn on location tagging in your camera app; photos without one are left out.
+      This game uses a map: only photos with a <b>location</b> work. Turn on location tagging in your camera app; photos without one are left out.
       <b>Their location is sent to the host screen</b> as coordinates, and shown on the map after each round.
     </p>
   {/if}
@@ -63,12 +64,13 @@
     </ul>
   </details>
 
-  <label class="btn pink" style="cursor:pointer">
-    🖼️ {$st.stored ? 'Add more photos' : 'Choose photos'}
+  <label class="btn primary" style="cursor:pointer">
+    <Icon name="image" />
+    {$st.stored ? 'Add more photos' : 'Choose photos'}
     <input type="file" multiple accept="image/*" style="display:none" onchange={pick} disabled={$st.analysing} />
   </label>
   <label class="btn ghost" style="cursor:pointer">
-    📁 Load a photo folder
+    <Icon name="folder" /> Load a photo folder
     <input type="file" multiple webkitdirectory style="display:none" onchange={pick} disabled={$st.analysing} />
   </label>
 
@@ -118,7 +120,7 @@
             max={new Date().toISOString().slice(0, 7)}
             onchange={(e) => lib.setManual(it.id, (e.target as HTMLInputElement).value, game)}
           />
-          <button class="ghost small" onclick={() => lib.skipUndated(it.id)} aria-label="Leave out">✕</button>
+          <button class="ghost small" onclick={() => lib.skipUndated(it.id)} aria-label="Leave out"><Icon name="x" /></button>
         </div>
       {/each}
       {#if $st.undated.length > 5}
@@ -129,11 +131,11 @@
     </div>
   {/if}
 
-  <div class="panel" style="border-color:var(--yellow)">
+  <div class="panel" style="border-color:var(--accent)">
     <b>Keep this page open</b>
     <div class="muted" style="font-size:.85rem">
       The host asks your phone for a photo right when it is played. If the screen locks or you switch apps for long, the connection drops (it reconnects
-      automatically when you come back). {$ui.online ? '' : '⚠ Offline right now.'}
+      automatically when you come back). {$ui.online ? '' : 'Offline right now.'}
     </div>
   </div>
   <div class="muted" style="font-size:.78rem">

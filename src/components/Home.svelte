@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { normalizeCode } from '../lib/format'
   import { lastRoom } from '../lib/client'
   import { HostGame } from '../lib/host'
@@ -23,10 +24,9 @@
   }
 </script>
 
-<div class="narrow col" style="min-height:100dvh;justify-content:center">
-  <div class="center">
-    <div style="font-size:3.4rem">📸</div>
-    <h1>Timeline Photo Party</h1>
+<div class="narrow col" style="min-height:100dvh;justify-content:center;gap:20px">
+  <div>
+    <h1 class="brand"><Icon name="camera" size={32} /> Timeline Photo Party</h1>
     <p class="muted">
       Put your own photos in the right order. The big screen shows a photo, you decide where it belongs on your timeline. Inspired by Hitster, played with your
       friends' camera rolls.
@@ -34,28 +34,26 @@
   </div>
 
   {#if back}
-    <a class="btn pink big center" href="#/join/{back.code}{back.fp ? `/${back.fp}` : ''}" style="text-decoration:none">
-      ↩️ Back to room <span class="code">{back.code}</span>
+    <a class="btn primary big center" href="#/join/{back.code}{back.fp ? `/${back.fp}` : ''}" style="text-decoration:none">
+      <Icon name="undo" /> Back to room <span class="code">{back.code}</span>
     </a>
   {/if}
 
   {#if hosting}
-    <a class="btn pink big center" href="#/host/{hosting}" style="text-decoration:none">
-      ↩️ Back to your hosted room <span class="code">{hosting}</span>
+    <a class="btn primary big center" href="#/host/{hosting}" style="text-decoration:none">
+      <Icon name="undo" /> Back to your hosted room <span class="code">{hosting}</span>
     </a>
   {/if}
 
   <form class="panel col" onsubmit={join}>
     <label for="code">Join a game with a room code or pasted link</label>
-    <input id="code" bind:value={code} placeholder="a1b2c3d4e5" autocomplete="off" autocapitalize="none" class="code center" style="font-size:1.6rem" />
-    <button class="pink big" disabled={code.trim().length < 4}>Join</button>
+    <input id="code" bind:value={code} placeholder="a1b2c3d4e5" autocomplete="off" autocapitalize="none" class="code center" style="font-size:1.5rem" />
+    <button class="primary big" disabled={code.trim().length < 4}>Join</button>
   </form>
 
-  <a class="btn ghost center" href="#/host" onclick={host} style="text-decoration:none;color:var(--text);border:2px solid var(--line);background:transparent">
-    🖥️ Host a game on this screen
+  <a class="btn center" href="#/host" onclick={host} style="text-decoration:none">
+    <Icon name="monitor" /> Host a game on this screen
   </a>
 
-  <p class="muted center" style="font-size:.85rem">
-    Photos never touch a server. They go straight from phones to the host screen and vanish when the tab closes.
-  </p>
+  <p class="muted" style="font-size:.875rem">Photos never touch a server. They go straight from phones to the host screen and vanish when the tab closes.</p>
 </div>
