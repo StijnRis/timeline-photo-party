@@ -49,7 +49,7 @@
     }
     return out
   })
-  const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
+  const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined, $ui.snap.settings.password))
   let showQr = $state(false)
   let confirmEnd = $state(false)
   /** every player's mini timeline runs over the same dates: first to last photo uploaded */

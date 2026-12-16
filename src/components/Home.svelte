@@ -18,9 +18,9 @@
   function join(e: Event) {
     e.preventDefault()
     // a pasted join link carries the host fingerprint after the code
-    const m = /#\/join\/([A-Za-z0-9]+)(?:\/([\w-]+))?/.exec(code)
+    const m = /#\/join\/([A-Za-z0-9]+)(?:\/([\w-]+))?(\?pw=[^\s&#]*)?/.exec(code)
     const c = normalizeCode(m ? m[1] : code)
-    if (c.length >= 4) location.hash = `#/join/${c}${m?.[2] ? `/${m[2]}` : ''}`
+    if (c.length >= 4) location.hash = `#/join/${c}${m?.[2] ? `/${m[2]}` : ''}${m?.[3] ?? ''}`
   }
 </script>
 

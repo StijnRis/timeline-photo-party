@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { ClientGame } from '../lib/client'
   import { describeNetError } from '../lib/net'
   import { BUILD, versionFull } from '../lib/version'
@@ -11,7 +11,7 @@
   import Controller from './Controller.svelte'
   import Uploader from './Uploader.svelte'
 
-  let { code, fp = '' }: { code: string; fp?: string } = $props()
+  let { code, fp = '', pw = '' }: { code: string; fp?: string; pw?: string } = $props()
   // svelte-ignore state_referenced_locally
   const game = new ClientGame(code, fp || undefined)
   const ui = game.ui
@@ -21,7 +21,7 @@
 
   let name = $state(localStorage.getItem('tpp-name') ?? '')
   let role = $state<Role>('player')
-  let password = $state('')
+  let password = $state(untrack(() => pw))
   // one entry per selfie: preview + embedding (null when no face model / no face found)
   let selfies = $state<({ url: string; emb: Float32Array | null; ok: boolean } | null)[]>([null, null, null])
   let avatar = $state<string | null>(null)

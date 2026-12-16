@@ -50,13 +50,13 @@ export function peerOptions(search = location.search): Record<string, unknown> {
   return { ...base, host: m[1], port: m[2] ? Number(m[2]) : local ? 80 : 443, path: m[3] ?? '/', secure: !local }
 }
 
-/** Join URL for a room, preserving a custom signalling / TURN server. */
-export function joinLink(code: string, fp?: string): string {
+/** Join URL for a room (with the room password, so scanning joins right away), preserving a custom signalling / TURN server. */
+export function joinLink(code: string, fp?: string, password?: string): string {
   const here = new URLSearchParams(location.search)
   const keep = new URLSearchParams()
   for (const k of ['signal', 'turn']) if (here.get(k)) keep.set(k, here.get(k)!)
   const q = keep.toString()
-  return `${location.origin}${location.pathname}${q ? `?${q}` : ''}#/join/${code}${fp ? `/${fp}` : ''}`
+  return `${location.origin}${location.pathname}${q ? `?${q}` : ''}#/join/${code}${fp ? `/${fp}` : ''}${password ? `?pw=${encodeURIComponent(password)}` : ''}`
 }
 /** Plain-language meaning of a PeerJS / connection error type, so the UI never shows a bare code. */
 export function describeNetError(type: string): string {

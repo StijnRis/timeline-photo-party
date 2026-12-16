@@ -12,7 +12,7 @@
   // svelte-ignore state_referenced_locally
   const ui = game.ui
   const problems = $derived($ui.log.filter((l) => l.level !== 'info').length)
-  const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
+  const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined, $ui.snap.settings.password))
   let copied = $state(false)
   const players = $derived($ui.snap.players.filter((p) => p.role === 'player' && !p.pending))
   /** why the Start button is disabled, or '' when the game can start */
