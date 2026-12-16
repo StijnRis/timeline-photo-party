@@ -14,6 +14,7 @@
     compact = false,
     big = false,
     highlight = null,
+    span = null,
     onpick,
   }: {
     cards: CardPub[]
@@ -28,6 +29,8 @@
     /** large uncropped thumbnails for the big screen */
     big?: boolean
     highlight?: string | null
+    /** compact: shared start and end, e.g. the first and last date of all photos */
+    span?: { min: number; max: number } | null
     onpick?: (slot: number) => void
   } = $props()
 
@@ -35,8 +38,8 @@
 
   /** compact: a line from the first to the last date with a stripe per card */
   const dates = $derived(cards.map((c) => c.date))
-  const lo = $derived(Math.min(...dates))
-  const hi = $derived(Math.max(...dates))
+  const lo = $derived(span?.min ?? Math.min(...dates))
+  const hi = $derived(span?.max ?? Math.max(...dates))
   const at = (d: number) => (hi > lo ? ((d - lo) / (hi - lo)) * 100 : 50)
 
   /** vertical: what a slot sits between, always shown */

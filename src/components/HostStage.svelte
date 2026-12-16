@@ -52,6 +52,8 @@
   const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined))
   let showQr = $state(false)
   let confirmEnd = $state(false)
+  /** every player's mini timeline runs over the same dates: first to last photo uploaded */
+  const span = $derived($ui.stats.minDate != null && $ui.stats.maxDate != null ? { min: $ui.stats.minDate, max: $ui.stats.maxDate } : null)
   let sidebar = $state<'settings' | 'log' | null>(null)
   let loadingSince = $state(0)
   let loadingFor = $state(0)
@@ -344,7 +346,7 @@
               {#if hasTimeline}<span class="tag">{p.tokens} tokens</span>{/if}
               <b style="font-size:1.4rem">{p.cards.length}</b>
             </div>
-            <Timeline cards={p.cards} urls={$ui.urls} compact highlight={snap.reveal?.cardsTo.includes(p.id) ? snap.reveal.photoId : null} />
+            <Timeline cards={p.cards} urls={$ui.urls} compact {span} highlight={snap.reveal?.cardsTo.includes(p.id) ? snap.reveal.photoId : null} />
           </div>
         {/each}
         {#if snap.players.some((p) => p.role === 'audience' && !p.pending)}

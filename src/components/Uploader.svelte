@@ -38,9 +38,12 @@
 </script>
 
 <div class="col">
-  <h2 style="margin:0">Your photos</h2>
+  <h2 style="margin:0">Add your own photos</h2>
+  <div class="panel" style="border-color:var(--accent)">
+    <b>The game is played with your photos.</b> Choose pictures from your own phone: the more you add, the better the game. Nobody else can add them for you.
+  </div>
   <p class="muted" style="margin:0">
-    Add as many photos as you like, from your <b>camera roll</b> (photos saved from WhatsApp or Instagram have no date). Your phone checks the date, sharpness
+    Pick as many as you like, from your <b>camera roll</b> (photos saved from WhatsApp or Instagram have no date). Your phone checks the date, sharpness
     and faces and tells the host screen. The host then picks a varied set, and <b>only the photos that get played</b> are sent over, one at a time.
   </p>
   {#if needGps}
