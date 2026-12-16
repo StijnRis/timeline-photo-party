@@ -214,7 +214,14 @@
           {ix.done}/{ix.total}
           {eta}
           · {$ui.libraryCount} usable{ix.skipped ? ` · ${ix.skipped} skipped (no date)` : ''}
-          · analysed in the background: {ix.analysed}/{$ui.libraryCount} quick, {ix.faced} with faces{$ui.facesReady ? '' : ' (faces start once a player shares a selfie)'}
+        </div>
+      {/if}
+
+      {#if $ui.warm.total}
+        <div class="muted" style="font-size:.85rem">
+          Analysed in the background: {$ui.warm.analysed}/{$ui.warm.total} quick, {$ui.warm.faced} with faces{$ui.facesReady
+            ? ''
+            : ' (faces start once a player shares a selfie)'}
         </div>
       {/if}
 

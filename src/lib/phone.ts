@@ -270,7 +270,7 @@ export class PhoneLibrary {
         }
         this.metas.set(id, meta)
         game.send({ t: 'meta', items: [meta] })
-        this.set({ analysed: this.cur.analysed + 1 })
+        if (!light.thumb) this.set({ analysed: this.cur.analysed + 1 })
       } catch {
         game.send({ t: 'photo-missing', id })
         this.set({ skipped: this.cur.skipped + 1 })

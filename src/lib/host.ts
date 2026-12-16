@@ -26,7 +26,11 @@ export interface IndexState {
   skipped: number
   startedAt: number
   finished: boolean
-  /** folder photos analysed in the background: quick pass (size, blur, duplicates) and face pass */
+}
+
+/** Background analysis of folder and phone photos: quick pass (size, blur, duplicates), then faces. */
+export interface WarmState {
+  total: number
   analysed: number
   faced: number
 }
@@ -60,6 +64,7 @@ export interface HostUi {
   currentUrl: string | null
   reactions: Reaction[]
   index: IndexState
+  warm: WarmState
   prep: PrepState | null
   /** quick-scan progress per phone (player id) */
   uploads: Record<string, HostUpload>
@@ -108,6 +113,8 @@ const FETCH_TIMEOUT_MS = 25000
 const SUBSET_FACTOR = 3
 const SCAN_WORKERS = 6
 const ANALYSE_WORKERS = 3
+/** photos a phone is asked to analyse at a time in the background */
+const PHONE_BATCH = 12
 const SLIDE_MS = 2500
 
 /** The data channel may hand binary data over as ArrayBuffer or as a typed-array view; normalise. */
@@ -140,6 +147,8 @@ export class HostGame {
   /** set by Start: the background analysis stops and Start finishes what is missing */
   private stopWarm = false
   private warmRun: Promise<void> | null = null
+  private warmAgain = false
+  private warmCancel: (() => void) | null = null
   /** photos used in earlier rounds of this lobby: a new round prefers others */
   private played = new Set<string>()
   private scan: Promise<void> = Promise.resolve()
@@ -174,7 +183,8 @@ export class HostGame {
       urls: {},
       currentUrl: null,
       reactions: [],
-      index: { running: false, done: 0, total: 0, skipped: 0, startedAt: 0, finished: false, analysed: 0, faced: 0 },
+      index: { running: false, done: 0, total: 0, skipped: 0, startedAt: 0, finished: false },
+      warm: { total: 0, analysed: 0, faced: 0 },
       prep: null,
       uploads: {},
       slide: null,
@@ -661,7 +671,7 @@ export class HostGame {
           added.push(known)
         }
         // details of a photo the host picked
-        if (it.thumb && !detailed(known)) {
+        if (it.thumb && (!detailed(known) || this.pendingScan.has(known.id))) {
           if (this.fillDetails(known, it)) {
             if (this.scanFaces && this.pendingScan.has(known.id)) this.facesDone.add(known.id)
             added.push(known)
@@ -699,6 +709,7 @@ export class HostGame {
     this.connByPlayer.get(ownerId)?.send({ t: 'meta-ack', ids: acked, ...(refused.length ? { refused, limit: MAX_PHOTOS_PER_PLAYER } : {}) })
     this.statsSoon()
     this.scheduleSync()
+    if (!this.stopWarm) void this.warm()
   }
 
   private fillDetails(m: MetaPhoto, it: MetaItem): boolean {
@@ -817,7 +828,7 @@ export class HostGame {
     this.abortIndex = false
     this.stopWarm = false
     const allow = this.engine.settings.allowFileDates
-    const ix: IndexState = { running: true, done: 0, total: images.length, skipped: 0, startedAt: Date.now(), finished: false, analysed: 0, faced: 0 }
+    const ix: IndexState = { running: true, done: 0, total: images.length, skipped: 0, startedAt: Date.now(), finished: false }
     const library: LibItem[] = []
     this.library = library
     this.patch({ index: { ...ix }, libraryCount: 0 })
@@ -843,39 +854,86 @@ export class HostGame {
   }
 
   /**
-   * Analyse the folder in the background as soon as it is scanned, in random order so any prefix is a
-   * fair sample: first a quick pass over everything (decode, size, blur, duplicate hash), then a face
-   * pass once a selfie exists. Start stops this and only finishes what its own picks still miss.
+   * Analyse folder and phone photos in the background, in random order so any prefix is a fair
+   * sample: first a quick pass over everything (decode, size, blur, duplicate hash), then a face pass
+   * once a selfie exists. Phones get small batches, so Start never waits long. Start stops this and
+   * only finishes what its own picks still miss. Calling it again while it runs makes it look again.
    */
   private warm(): Promise<void> {
-    return (this.warmRun ??= (async () => {
+    if (this.warmRun) {
+      this.warmAgain = true
+      return this.warmRun
+    }
+    return (this.warmRun = (async () => {
+      const stopped = new Promise<void>((resolve) => (this.warmCancel = resolve))
       try {
-        for (const faces of [false, true]) {
-          if (faces && !(this.rosterNow().length && (await this.ensureFaces()))) break
-          const allow = this.engine.settings.allowFileDates
-          const todo = this.library.filter((it) => dateOf(it, allow) != null && (faces ? !it.a?.facesDone : !it.a))
-          for (let i = todo.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1))
-            ;[todo[i], todo[j]] = [todo[j], todo[i]]
+        do {
+          this.warmAgain = false
+          for (const faces of [false, true]) {
+            if (faces && !(this.rosterNow().length && (await this.ensureFaces()))) break
+            await Promise.all([this.warmFolder(faces), this.warmPhones(faces, stopped)])
           }
-          const worker = async () => {
-            for (let it = todo.pop(); it && !this.stopWarm; it = todo.pop()) {
-              try {
-                it.a = await cachedAnalysis(it.file, { faces, allowFileDate: allow })
-              } catch {
-                /* unreadable photo: skip it */
-              }
-              const ix = get(this.ui).index
-              this.patch({ index: { ...ix, analysed: this.library.filter((l) => l.a).length, faced: this.library.filter((l) => l.a?.facesDone).length } })
-            }
-          }
-          await Promise.all(Array.from({ length: ANALYSE_WORKERS }, worker))
-        }
+        } while (this.warmAgain && !this.stopWarm)
       } finally {
         this.warmRun = null
+        this.warmCancel = null
         this.statsSoon()
       }
     })())
+  }
+
+  private warmProgress() {
+    const allow = this.engine.settings.allowFileDates
+    const items = [
+      ...this.library.filter((it) => dateOf(it, allow) != null).map((it) => ({ done: !!it.a, faced: !!it.a?.facesDone })),
+      ...this.metas.filter((m) => this.engine.player(m.ownerId)).map((m) => ({ done: detailed(m), faced: this.facesDone.has(m.id) })),
+    ]
+    this.patch({ warm: { total: items.length, analysed: items.filter((x) => x.done).length, faced: items.filter((x) => x.faced).length } })
+  }
+
+  private shuffled<T>(items: T[]): T[] {
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[items[i], items[j]] = [items[j], items[i]]
+    }
+    return items
+  }
+
+  private async warmFolder(faces: boolean) {
+    const allow = this.engine.settings.allowFileDates
+    const todo = this.shuffled(this.library.filter((it) => dateOf(it, allow) != null && (faces ? !it.a?.facesDone : !it.a)))
+    const worker = async () => {
+      for (let it = todo.pop(); it && !this.stopWarm; it = todo.pop()) {
+        try {
+          it.a = await cachedAnalysis(it.file, { faces, allowFileDate: allow })
+        } catch {
+          /* unreadable photo: skip it */
+        }
+        this.warmProgress()
+      }
+    }
+    await Promise.all(Array.from({ length: ANALYSE_WORKERS }, worker))
+  }
+
+  private async warmPhones(faces: boolean, stopped: Promise<void>) {
+    const tried = new Set<string>()
+    while (!this.stopWarm) {
+      const todo = this.metas.filter((m) => !tried.has(m.id) && this.engine.player(m.ownerId) && !(faces ? this.facesDone.has(m.id) : detailed(m)))
+      if (!todo.length) return
+      const batch = this.shuffled(todo).slice(0, PHONE_BATCH)
+      await new Promise<void>((resolve) => {
+        this.onScanned = () => {
+          this.warmProgress()
+          if (!this.pendingScan.size) resolve()
+        }
+        for (const m of batch) {
+          tried.add(m.id)
+          this.pendingScan.set(m.id, m)
+        }
+        this.requestScan(faces)
+        void stopped.then(resolve)
+      })
+    }
   }
 
   cancelIndex() {
@@ -900,7 +958,9 @@ export class HostGame {
     const needGps = e.rules.needsGps
     type Pick = { lib?: LibItem; meta?: MetaPhoto; date: number | null; gps: LatLon | null }
     const all: (Pick & { id: string })[] = [
-      ...this.library.flatMap((it, i) => (dateOf(it, allow) != null && (!needGps || it.gps) ? [{ id: `lib-${i}`, lib: it, date: dateOf(it, allow), gps: it.gps }] : [])),
+      ...this.library.flatMap((it, i) =>
+        dateOf(it, allow) != null && (!needGps || it.gps) ? [{ id: `lib-${i}`, lib: it, date: dateOf(it, allow), gps: it.gps }] : [],
+      ),
       ...this.metas.filter((m) => e.player(m.ownerId) && (!needGps || m.gps)).map((m) => ({ id: m.id, meta: m, date: m.date, gps: m.gps ?? null })),
     ]
     const pool = this.unplayed(all, e.settings.deckSize)
@@ -1013,6 +1073,7 @@ export class HostGame {
 
   /** Back to the lobby with the same players; the next Start picks other photos. */
   playAgain() {
+    this.stopWarm = false
     this.engine.reset()
     this.sync()
   }
@@ -1035,8 +1096,10 @@ export class HostGame {
       // the folder scan stops here: what it has read so far is what we pick from
       this.abortIndex = true
       this.stopWarm = true
+      this.warmCancel?.()
       await this.scan
       await this.warmRun
+      this.pendingScan.clear()
       await this.analyseSubset(!!h)
       const roster = seated.map((p) => ({ id: p.id, embeddings: p.embeddings }))
       const thr = e.settings.faceThreshold
@@ -1105,7 +1168,8 @@ export class HostGame {
     const e = this.engine
     e.deck = []
     e.addToDeck(deck)
-    if (!e.start()) return this.fail(`Not enough usable photos (${deck.length}). Need at least ${players * e.rules.startingCards(e.settings) + 1}${extra}.${hint}`)
+    if (!e.start())
+      return this.fail(`Not enough usable photos (${deck.length}). Need at least ${players * e.rules.startingCards(e.settings) + 1}${extra}.${hint}`)
     this.sync()
     return true
   }
