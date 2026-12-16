@@ -26,6 +26,9 @@ export interface IndexState {
   skipped: number
   startedAt: number
   finished: boolean
+  /** folder photos analysed in the background: quick pass (size, blur, duplicates) and face pass */
+  analysed: number
+  faced: number
 }
 
 /** Progress of the analysis of the folder photos that were picked after Start. */
@@ -134,6 +137,9 @@ export class HostGame {
   private statsTimer: ReturnType<typeof setTimeout> | null = null
   private library: LibItem[] = []
   private abortIndex = false
+  /** set by Start: the background analysis stops and Start finishes what is missing */
+  private stopWarm = false
+  private warmRun: Promise<void> | null = null
   /** photos used in earlier rounds of this lobby: a new round prefers others */
   private played = new Set<string>()
   private scan: Promise<void> = Promise.resolve()
@@ -168,7 +174,7 @@ export class HostGame {
       urls: {},
       currentUrl: null,
       reactions: [],
-      index: { running: false, done: 0, total: 0, skipped: 0, startedAt: 0, finished: false },
+      index: { running: false, done: 0, total: 0, skipped: 0, startedAt: 0, finished: false, analysed: 0, faced: 0 },
       prep: null,
       uploads: {},
       slide: null,
@@ -477,7 +483,10 @@ export class HostGame {
           return x ? [new Float32Array(x)] : []
         })
         this.log('info', `${player.name}: ${player.embeddings.length} face scan(s) received`)
-        void this.ensureFaces().then(() => this.statsSoon())
+        void this.ensureFaces().then(() => {
+          this.statsSoon()
+          void this.warm()
+        })
         break
       case 'role': {
         const s = e.settings
@@ -806,8 +815,9 @@ export class HostGame {
   indexLibrary(files: File[]) {
     const images = files.filter((f) => IMAGE_RE.test(f.name) || f.type.startsWith('image/'))
     this.abortIndex = false
+    this.stopWarm = false
     const allow = this.engine.settings.allowFileDates
-    const ix: IndexState = { running: true, done: 0, total: images.length, skipped: 0, startedAt: Date.now(), finished: false }
+    const ix: IndexState = { running: true, done: 0, total: images.length, skipped: 0, startedAt: Date.now(), finished: false, analysed: 0, faced: 0 }
     const library: LibItem[] = []
     this.library = library
     this.patch({ index: { ...ix }, libraryCount: 0 })
@@ -827,8 +837,45 @@ export class HostGame {
       ix.finished = !this.abortIndex
       this.statsSoon()
       this.patch({ index: { ...ix }, libraryCount: ix.done - ix.skipped })
+      void this.warm()
     })
     return this.scan
+  }
+
+  /**
+   * Analyse the folder in the background as soon as it is scanned, in random order so any prefix is a
+   * fair sample: first a quick pass over everything (decode, size, blur, duplicate hash), then a face
+   * pass once a selfie exists. Start stops this and only finishes what its own picks still miss.
+   */
+  private warm(): Promise<void> {
+    return (this.warmRun ??= (async () => {
+      try {
+        for (const faces of [false, true]) {
+          if (faces && !(this.rosterNow().length && (await this.ensureFaces()))) break
+          const allow = this.engine.settings.allowFileDates
+          const todo = this.library.filter((it) => dateOf(it, allow) != null && (faces ? !it.a?.facesDone : !it.a))
+          for (let i = todo.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1))
+            ;[todo[i], todo[j]] = [todo[j], todo[i]]
+          }
+          const worker = async () => {
+            for (let it = todo.pop(); it && !this.stopWarm; it = todo.pop()) {
+              try {
+                it.a = await cachedAnalysis(it.file, { faces, allowFileDate: allow })
+              } catch {
+                /* unreadable photo: skip it */
+              }
+              const ix = get(this.ui).index
+              this.patch({ index: { ...ix, analysed: this.library.filter((l) => l.a).length, faced: this.library.filter((l) => l.a?.facesDone).length } })
+            }
+          }
+          await Promise.all(Array.from({ length: ANALYSE_WORKERS }, worker))
+        }
+      } finally {
+        this.warmRun = null
+        this.statsSoon()
+      }
+    })())
   }
 
   cancelIndex() {
@@ -858,7 +905,7 @@ export class HostGame {
     ]
     const pool = this.unplayed(all, e.settings.deckSize)
     const picked = spreadSample(pool, e.settings.deckSize * SUBSET_FACTOR)
-    const libTodo = picked.flatMap((x) => (x.lib && !x.lib.a ? [x.lib] : []))
+    const libTodo = picked.flatMap((x) => (x.lib && !(faces ? x.lib.a?.facesDone : x.lib.a) ? [x.lib] : []))
     const phoneTodo = picked.flatMap((x) => (x.meta && !(faces ? this.facesDone.has(x.meta.id) : detailed(x.meta)) ? [x.meta] : []))
     if (!libTodo.length && !phoneTodo.length) return
     const workers: PrepState['workers'] = {}
@@ -987,7 +1034,9 @@ export class HostGame {
       const h = seated.some((p) => p.embeddings.length) ? await this.ensureFaces() : null
       // the folder scan stops here: what it has read so far is what we pick from
       this.abortIndex = true
+      this.stopWarm = true
       await this.scan
+      await this.warmRun
       await this.analyseSubset(!!h)
       const roster = seated.map((p) => ({ id: p.id, embeddings: p.embeddings }))
       const thr = e.settings.faceThreshold

@@ -214,7 +214,7 @@
           {ix.done}/{ix.total}
           {eta}
           · {$ui.libraryCount} usable{ix.skipped ? ` · ${ix.skipped} skipped (no date)` : ''}
-          · faces are read for a spread-out selection when the game starts
+          · analysed in the background: {ix.analysed}/{$ui.libraryCount} quick, {ix.faced} with faces{$ui.facesReady ? '' : ' (faces start once a player shares a selfie)'}
         </div>
       {/if}
 
