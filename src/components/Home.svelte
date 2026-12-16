@@ -25,12 +25,17 @@
 </script>
 
 <div class="narrow col" style="min-height:100dvh;justify-content:center;gap:20px">
-  <div>
+  <div class="col">
     <h1 class="brand"><Icon name="camera" size={32} /> Timeline Photo Party</h1>
-    <p class="muted">
-      Put your own photos in the right order. The big screen shows a photo, you decide where it belongs on your timeline. Inspired by Hitster, played with your
-      friends' camera rolls.
+    <p style="font-size:1.1rem;margin:0">
+      A party game for friends in the same room: guess <b>when</b> (or <b>where</b>) each other's photos were taken. Inspired by Hitster, but played with your
+      own camera rolls.
     </p>
+    <ol class="how muted">
+      <li><b>One screen hosts.</b> A TV or laptop shows a QR code.</li>
+      <li><b>Everyone joins with their phone</b> and shares photos. Nothing is uploaded to a server.</li>
+      <li><b>Take turns.</b> The screen shows a photo, you place it on your timeline. First to fill their timeline wins.</li>
+    </ol>
   </div>
 
   {#if back}
@@ -57,3 +62,16 @@
 
   <p class="muted" style="font-size:.875rem">Photos never touch a server. They go straight from phones to the host screen and vanish when the tab closes.</p>
 </div>
+
+<style>
+  .how {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .how b {
+    color: var(--text);
+  }
+</style>

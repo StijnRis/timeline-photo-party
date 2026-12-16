@@ -470,8 +470,16 @@
     min-width: 0;
   }
   @media (max-width: 1000px) {
+    .stage {
+      height: auto;
+      min-height: 100dvh;
+      overflow: visible;
+    }
     main {
       grid-template-columns: 1fr;
+    }
+    .photo {
+      min-height: 45vh;
     }
   }
   .photo {

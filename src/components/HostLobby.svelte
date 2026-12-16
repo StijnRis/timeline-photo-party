@@ -187,92 +187,93 @@
     </div>
   {/if}
 
-  <div class="panel col">
-    <div class="row" style="justify-content:space-between">
-      <h3 style="margin:0">Photos</h3>
-      <div class="row">
-        <label class="btn small" style="cursor:pointer">
-          <Icon name="folder" /> Load a photo folder
-          <input type="file" multiple webkitdirectory style="display:none" onchange={pickFolder} />
-        </label>
-        <label class="btn small ghost" style="cursor:pointer">
-          <Icon name="image" /> Pick photos
-          <input type="file" multiple accept="image/*" style="display:none" onchange={pickFolder} />
-        </label>
-        {#if ix.running}<button class="ghost small" onclick={() => game.cancelIndex()}>Stop</button>{/if}
+  <details class="panel">
+    <summary>Photos: {st.total} shared{ix.running ? ' (scanning folder…)' : ''}. Add a folder, see statistics</summary>
+    <div class="col" style="margin-top:12px">
+      <div class="row" style="justify-content:flex-end">
+        <div class="row">
+          <label class="btn small" style="cursor:pointer">
+            <Icon name="folder" /> Load a photo folder
+            <input type="file" multiple webkitdirectory style="display:none" onchange={pickFolder} />
+          </label>
+          <label class="btn small ghost" style="cursor:pointer">
+            <Icon name="image" /> Pick photos
+            <input type="file" multiple accept="image/*" style="display:none" onchange={pickFolder} />
+          </label>
+          {#if ix.running}<button class="ghost small" onclick={() => game.cancelIndex()}>Stop</button>{/if}
+        </div>
       </div>
-    </div>
-    <div class="muted" style="font-size:.85rem">
-      Players add photos on their phones. Only dates and small previews come to this screen, the full photo is fetched from the phone when it is played.
-    </div>
-
-    {#if ix.total}
-      <div class="bar"><i style="width:{(ix.done / ix.total) * 100}%"></i></div>
       <div class="muted" style="font-size:.85rem">
-        {ix.running ? 'Scanning folder' : 'Folder scanned'}
-        {ix.done}/{ix.total}
-        {eta}
-        · {$ui.libraryCount} usable{ix.skipped ? ` · ${ix.skipped} skipped (no date)` : ''}
-        · faces are read for a spread-out selection when the game starts
+        Players add photos on their phones. Only dates and small previews come to this screen, the full photo is fetched from the phone when it is played.
       </div>
-    {/if}
 
-    <div class="tiles">
-      <div class="tile"><b>{st.total}</b><span>photos shared</span></div>
-      <div class="tile"><b>{st.dated}</b><span>with a date</span></div>
-      <div class="tile"><b>{st.withLocation}</b><span>with a location</span></div>
-      <div class="tile"><b>{st.minDate != null && st.maxDate != null ? fmtSpan(st.minDate, st.maxDate) : '–'}</b><span>time span</span></div>
+      {#if ix.total}
+        <div class="bar"><i style="width:{(ix.done / ix.total) * 100}%"></i></div>
+        <div class="muted" style="font-size:.85rem">
+          {ix.running ? 'Scanning folder' : 'Folder scanned'}
+          {ix.done}/{ix.total}
+          {eta}
+          · {$ui.libraryCount} usable{ix.skipped ? ` · ${ix.skipped} skipped (no date)` : ''}
+          · faces are read for a spread-out selection when the game starts
+        </div>
+      {/if}
+
+      <div class="tiles">
+        <div class="tile"><b>{st.total}</b><span>photos shared</span></div>
+        <div class="tile"><b>{st.dated}</b><span>with a date</span></div>
+        <div class="tile"><b>{st.withLocation}</b><span>with a location</span></div>
+        <div class="tile"><b>{st.minDate != null && st.maxDate != null ? fmtSpan(st.minDate, st.maxDate) : '–'}</b><span>time span</span></div>
+      </div>
+
+      {#if st.byPeriod.length}
+        <div>
+          <div class="muted" style="font-size:.85rem;margin-bottom:.3rem">Photos per {st.periodUnit}</div>
+          <div class="chart" role="img" aria-label="Photos per {st.periodUnit}">
+            {#each st.byPeriod as y}
+              <div class="colbar" title="{y.label}: {y.count}">
+                <i style="height:{Math.max(y.count ? 4 : 0, (y.count / maxYear) * 100)}%"></i>
+                <small>{st.byPeriod.length > 14 && st.periodUnit === 'year' ? y.short.slice(2) : y.short}</small>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if players.length}
+        <div>
+          <div class="muted" style="font-size:.85rem;margin-bottom:.3rem">Photos of each contestant</div>
+          <div class="tiles">
+            {#each players as p}
+              <div class="tile"><b>{st.appearances[p.id] ?? 0}</b><span>{p.name}</span></div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if sources.length}
+        <table>
+          <thead><tr><th>From</th><th>Photos</th><th>Dated</th><th>Span</th></tr></thead>
+          <tbody>
+            {#each sources as [id, v]}
+              <tr>
+                <td>{nameOf(id)}</td>
+                <td>{v.count}</td>
+                <td>{v.dated}</td>
+                <td>{v.minDate != null && v.maxDate != null ? `${fmtMonth(v.minDate)} → ${fmtMonth(v.maxDate)}` : '–'}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {:else}
+        <div class="muted">No photos yet.</div>
+      {/if}
     </div>
+  </details>
 
-    {#if st.byPeriod.length}
-      <div>
-        <div class="muted" style="font-size:.85rem;margin-bottom:.3rem">Photos per {st.periodUnit}</div>
-        <div class="chart" role="img" aria-label="Photos per {st.periodUnit}">
-          {#each st.byPeriod as y}
-            <div class="colbar" title="{y.label}: {y.count}">
-              <i style="height:{Math.max(y.count ? 4 : 0, (y.count / maxYear) * 100)}%"></i>
-              <small>{st.byPeriod.length > 14 && st.periodUnit === 'year' ? y.short.slice(2) : y.short}</small>
-            </div>
-          {/each}
-        </div>
-      </div>
-    {/if}
-
-    {#if players.length}
-      <div>
-        <div class="muted" style="font-size:.85rem;margin-bottom:.3rem">Photos of each contestant</div>
-        <div class="tiles">
-          {#each players as p}
-            <div class="tile"><b>{st.appearances[p.id] ?? 0}</b><span>{p.name}</span></div>
-          {/each}
-        </div>
-      </div>
-    {/if}
-
-    {#if sources.length}
-      <table>
-        <thead><tr><th>From</th><th>Photos</th><th>Dated</th><th>Span</th></tr></thead>
-        <tbody>
-          {#each sources as [id, v]}
-            <tr>
-              <td>{nameOf(id)}</td>
-              <td>{v.count}</td>
-              <td>{v.dated}</td>
-              <td>{v.minDate != null && v.maxDate != null ? `${fmtMonth(v.minDate)} → ${fmtMonth(v.maxDate)}` : '–'}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    {:else}
-      <div class="muted">No photos yet.</div>
-    {/if}
-  </div>
-
-  <div class="panel col">
-    <h3 style="margin:0">Game settings</h3>
-
-    <SettingsForm {game} />
-  </div>
+  <details class="panel">
+    <summary>Game settings: first to {$ui.snap.settings.cardsToWin} cards, {$ui.snap.settings.turnSeconds}s per turn</summary>
+    <div style="margin-top:12px"><SettingsForm {game} /></div>
+  </details>
 
   {#if $ui.log.length}
     <details class="panel" open={problems > 0}>
@@ -287,13 +288,14 @@
   {/if}
 
   {#if $ui.error}<div class="err">{$ui.error}</div>{/if}
-  <!-- the title sits on a wrapper: disabled buttons do not always show their own tooltip -->
-  <span class="col" title={startBlocked}>
+  <!-- hovering (or tapping) the wrapper shows why: disabled buttons do not fire pointer events themselves -->
+  <div class="startwrap col">
     <button class="primary big" disabled={!!startBlocked} onclick={() => game.startGame()}>
+      <Icon name="play" />
       {$ui.starting ? 'Picking photos…' : 'Start the game'}
     </button>
-  </span>
-  {#if startBlocked && !$ui.starting}<div class="muted center">{startBlocked}</div>{/if}
+    {#if startBlocked && !$ui.starting}<span class="why" role="tooltip">{startBlocked}</span>{/if}
+  </div>
 </div>
 
 {#if prep}
@@ -338,6 +340,46 @@
 {/if}
 
 <style>
+  .startwrap {
+    position: relative;
+    gap: 0;
+  }
+  .why {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(92vw, 360px);
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--raised);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    font-size: 0.875rem;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s var(--ease);
+  }
+  .startwrap:hover .why,
+  .startwrap:focus-within .why,
+  .startwrap:active .why {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .why {
+      position: static;
+      transform: none;
+      width: auto;
+      max-width: none;
+      opacity: 1;
+      border: none;
+      background: none;
+      color: var(--muted);
+      padding: 6px 0 0;
+    }
+  }
   .prep {
     position: fixed;
     inset: 0;

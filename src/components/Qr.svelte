@@ -7,4 +7,10 @@
   })
 </script>
 
-{#if url}<img src={url} alt="QR code to join" width={size} height={size} style="border-radius:16px;background:#fff;padding:6px" />{/if}
+{#if url}<img
+    src={url}
+    alt="QR code to join"
+    width={size}
+    height={size}
+    style="border-radius:16px;background:#fff;padding:6px;max-width:100%;height:auto;aspect-ratio:1"
+  />{/if}

@@ -257,3 +257,43 @@ label {
     opacity: 0;
   }
 }
+summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+details > summary {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+img,
+canvas {
+  max-width: 100%;
+}
+@media (max-width: 600px) {
+  body {
+    font-size: 14px;
+  }
+  .wrap,
+  .narrow {
+    padding: 12px;
+  }
+  .panel {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  button,
+  .btn {
+    min-height: 44px;
+  }
+  button.small {
+    min-height: 36px;
+  }
+  button.big {
+    width: 100%;
+  }
+  input,
+  select {
+    font-size: 16px; /* stops iOS zooming into focused fields */
+  }
+}
