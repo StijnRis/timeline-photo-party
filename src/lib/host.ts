@@ -99,6 +99,15 @@ interface LibItem {
   a?: Analysis
 }
 
+/** a photo the game could use: a folder photo (`lib`) or a phone photo (`meta`) */
+interface Job {
+  id: string
+  lib?: LibItem
+  meta?: MetaPhoto
+  date: number | null
+  gps: LatLon | null
+}
+
 /** a phone photo whose details (hash, preview, faces) arrived; before that only date and place are known */
 const detailed = (m: SavedMeta) => m.thumb.size > 0
 
@@ -856,8 +865,8 @@ export class HostGame {
   /**
    * Analyse folder and phone photos in the background, in random order so any prefix is a fair
    * sample: first a quick pass over everything (decode, size, blur, duplicate hash), then a face pass
-   * once a selfie exists. Phones get small batches, so Start never waits long. Start stops this and
-   * only finishes what its own picks still miss. Calling it again while it runs makes it look again.
+   * once a selfie exists. Start stops this and only finishes what its own picks still miss.
+   * Calling it again while it runs makes it look again (new photos).
    */
   private warm(): Promise<void> {
     if (this.warmRun) {
@@ -871,7 +880,7 @@ export class HostGame {
           this.warmAgain = false
           for (const faces of [false, true]) {
             if (faces && !(this.rosterNow().length && (await this.ensureFaces()))) break
-            await Promise.all([this.warmFolder(faces), this.warmPhones(faces, stopped)])
+            await this.analyse(this.shuffled(this.candidates().filter((c) => !this.analysed(c, faces))), faces, stopped, () => this.warmProgress())
           }
         } while (this.warmAgain && !this.stopWarm)
       } finally {
@@ -883,12 +892,10 @@ export class HostGame {
   }
 
   private warmProgress() {
-    const allow = this.engine.settings.allowFileDates
-    const items = [
-      ...this.library.filter((it) => dateOf(it, allow) != null).map((it) => ({ done: !!it.a, faced: !!it.a?.facesDone })),
-      ...this.metas.filter((m) => this.engine.player(m.ownerId)).map((m) => ({ done: detailed(m), faced: this.facesDone.has(m.id) })),
-    ]
-    this.patch({ warm: { total: items.length, analysed: items.filter((x) => x.done).length, faced: items.filter((x) => x.faced).length } })
+    const all = this.candidates()
+    this.patch({
+      warm: { total: all.length, analysed: all.filter((c) => this.analysed(c, false)).length, faced: all.filter((c) => this.analysed(c, true)).length },
+    })
   }
 
   private shuffled<T>(items: T[]): T[] {
@@ -899,41 +906,65 @@ export class HostGame {
     return items
   }
 
-  private async warmFolder(faces: boolean) {
+  /** Every photo the game could use, from the folder and from the phones alike. */
+  private candidates(): Job[] {
+    const e = this.engine
+    const allow = e.settings.allowFileDates
+    return [
+      ...this.library.flatMap((it, i) => (dateOf(it, allow) != null ? [{ id: `lib-${i}`, lib: it, date: dateOf(it, allow), gps: it.gps }] : [])),
+      ...this.metas.filter((m) => e.player(m.ownerId)).map((m) => ({ id: m.id, meta: m, date: m.date, gps: m.gps ?? null })),
+    ]
+  }
+
+  /** Has this photo had its quick analysis (or, with `faces`, its face pass)? Same question for folder and phone photos. */
+  private analysed(c: Job, faces: boolean): boolean {
+    if (c.lib) return faces ? !!c.lib.a?.facesDone : !!c.lib.a
+    return faces ? this.facesDone.has(c.meta!.id) : detailed(c.meta!)
+  }
+
+  /**
+   * Analyse these photos, in this order: folder photos here a few at a time, phone photos on the
+   * phones, in small batches per phone so stopping never waits long. `onStep` fires once per finished
+   * photo, with its owner ('library' for the folder). Ends when all are done or `stop` resolves.
+   */
+  private async analyse(jobs: Job[], faces: boolean, stop: Promise<void>, onStep: (owner: string) => void) {
+    let halted = false
+    void stop.then(() => (halted = true))
     const allow = this.engine.settings.allowFileDates
-    const todo = this.shuffled(this.library.filter((it) => dateOf(it, allow) != null && (faces ? !it.a?.facesDone : !it.a)))
-    const worker = async () => {
-      for (let it = todo.pop(); it && !this.stopWarm; it = todo.pop()) {
+    const folder = jobs.flatMap((j) => (j.lib ? [j.lib] : [])).reverse()
+    const phones = new Map<string, MetaPhoto[]>()
+    for (const j of jobs) if (j.meta) phones.set(j.meta.ownerId, [...(phones.get(j.meta.ownerId) ?? []), j.meta])
+    const idle = new Map<string, () => void>()
+    this.onScanned = (owner) => {
+      onStep(owner)
+      if (![...this.pendingScan.values()].some((m) => m.ownerId === owner)) idle.get(owner)?.()
+    }
+    const local = async () => {
+      for (let it = folder.pop(); it && !halted; it = folder.pop()) {
         try {
           it.a = await cachedAnalysis(it.file, { faces, allowFileDate: allow })
         } catch {
           /* unreadable photo: skip it */
         }
-        this.warmProgress()
+        onStep('library')
       }
     }
-    await Promise.all(Array.from({ length: ANALYSE_WORKERS }, worker))
-  }
-
-  private async warmPhones(faces: boolean, stopped: Promise<void>) {
-    const tried = new Set<string>()
-    while (!this.stopWarm) {
-      const todo = this.metas.filter((m) => !tried.has(m.id) && this.engine.player(m.ownerId) && !(faces ? this.facesDone.has(m.id) : detailed(m)))
-      if (!todo.length) return
-      const batch = this.shuffled(todo).slice(0, PHONE_BATCH)
-      await new Promise<void>((resolve) => {
-        this.onScanned = () => {
-          this.warmProgress()
-          if (!this.pendingScan.size) resolve()
-        }
-        for (const m of batch) {
-          tried.add(m.id)
-          this.pendingScan.set(m.id, m)
-        }
-        this.requestScan(faces)
-        void stopped.then(resolve)
-      })
+    const remote = async (owner: string, queue: MetaPhoto[]) => {
+      while (queue.length && !halted) {
+        const batch = queue.splice(0, PHONE_BATCH)
+        await Promise.race([
+          new Promise<void>((resolve) => {
+            idle.set(owner, resolve)
+            for (const m of batch) this.pendingScan.set(m.id, m)
+            this.requestScan(faces, owner)
+          }),
+          stop,
+        ])
+      }
     }
+    await Promise.all([...Array.from({ length: ANALYSE_WORKERS }, local), ...[...phones].map(([owner, queue]) => remote(owner, queue))])
+    this.pendingScan.clear()
+    this.onScanned = null
   }
 
   cancelIndex() {
@@ -954,65 +985,29 @@ export class HostGame {
    */
   private async analyseSubset(faces: boolean) {
     const e = this.engine
-    const allow = e.settings.allowFileDates
     const needGps = e.rules.needsGps
-    type Pick = { lib?: LibItem; meta?: MetaPhoto; date: number | null; gps: LatLon | null }
-    const all: (Pick & { id: string })[] = [
-      ...this.library.flatMap((it, i) =>
-        dateOf(it, allow) != null && (!needGps || it.gps) ? [{ id: `lib-${i}`, lib: it, date: dateOf(it, allow), gps: it.gps }] : [],
-      ),
-      ...this.metas.filter((m) => e.player(m.ownerId) && (!needGps || m.gps)).map((m) => ({ id: m.id, meta: m, date: m.date, gps: m.gps ?? null })),
-    ]
-    const pool = this.unplayed(all, e.settings.deckSize)
+    const pool = this.unplayed(
+      this.candidates().filter((c) => !needGps || c.gps),
+      e.settings.deckSize,
+    )
     const picked = spreadSample(pool, e.settings.deckSize * SUBSET_FACTOR)
-    const libTodo = picked.flatMap((x) => (x.lib && !(faces ? x.lib.a?.facesDone : x.lib.a) ? [x.lib] : []))
-    const phoneTodo = picked.flatMap((x) => (x.meta && !(faces ? this.facesDone.has(x.meta.id) : detailed(x.meta)) ? [x.meta] : []))
-    if (!libTodo.length && !phoneTodo.length) return
+    const todo = picked.filter((c) => !this.analysed(c, faces))
+    if (!todo.length) return
     const workers: PrepState['workers'] = {}
-    if (libTodo.length) workers.library = { done: 0, total: libTodo.length }
-    for (const m of phoneTodo) (workers[m.ownerId] ??= { done: 0, total: 0 }).total++
-    const prep: PrepState = { done: 0, total: libTodo.length + phoneTodo.length, startedAt: Date.now(), workers }
-    let stopped = false
-    const stop = new Promise<void>((resolve) => {
-      this.prepStop = () => {
-        stopped = true
-        resolve()
-      }
-    })
+    for (const c of todo) (workers[c.meta?.ownerId ?? 'library'] ??= { done: 0, total: 0 }).total++
+    const prep: PrepState = { done: 0, total: todo.length, startedAt: Date.now(), workers }
+    const stop = new Promise<void>((resolve) => (this.prepStop = resolve))
     e.preparing = true
     this.patch({ prep: { ...prep } })
     this.sync()
     this.startSlides(new Set(picked.flatMap((x) => (x.lib ? [x.lib] : []))))
-    // spread-out order: any prefix of `libTodo` is already a good spread
-    const queue = libTodo.slice().reverse()
-    const worker = async () => {
-      for (let it = queue.pop(); it && !stopped; it = queue.pop()) {
-        try {
-          it.a = await cachedAnalysis(it.file, { faces, allowFileDate: allow })
-        } catch {
-          /* unreadable photo: skip it */
-        }
-        prep.done++
-        workers.library.done++
-        this.statsSoon()
-        this.patch({ prep: { ...prep } })
-      }
-    }
-    // the phones analyse their picked photos themselves; every answer counts as one step
-    const phones = new Promise<void>((resolve) => {
-      if (!phoneTodo.length) return resolve()
-      this.onScanned = (ownerId) => {
-        prep.done++
-        if (workers[ownerId]) workers[ownerId].done++
-        this.patch({ prep: { ...prep } })
-        if (!this.pendingScan.size) resolve()
-      }
-      for (const m of phoneTodo) this.pendingScan.set(m.id, m)
-      this.requestScan(faces)
+    // spread-out order: any prefix of `todo` is already a good spread
+    await this.analyse(todo, faces, stop, (owner) => {
+      prep.done++
+      workers[owner].done++
+      this.statsSoon()
+      this.patch({ prep: { ...prep } })
     })
-    await Promise.race([Promise.all([...Array.from({ length: ANALYSE_WORKERS }, worker), phones]), stop])
-    this.pendingScan.clear()
-    this.onScanned = null
   }
 
   private scanFaces = false
@@ -1099,7 +1094,6 @@ export class HostGame {
       this.warmCancel?.()
       await this.scan
       await this.warmRun
-      this.pendingScan.clear()
       await this.analyseSubset(!!h)
       const roster = seated.map((p) => ({ id: p.id, embeddings: p.embeddings }))
       const thr = e.settings.faceThreshold
