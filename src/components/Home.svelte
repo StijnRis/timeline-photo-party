@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte'
   import { normalizeCode } from '../lib/format'
   import { lastRoom } from '../lib/client'
+  import { joinLink } from '../lib/net'
   import { HostGame } from '../lib/host'
   import { loadSession } from '../lib/persist'
   const back = lastRoom()
@@ -39,7 +40,7 @@
   </div>
 
   {#if back}
-    <a class="btn primary big center" href="#/join/{back.code}{back.fp ? `/${back.fp}` : ''}" style="text-decoration:none">
+    <a class="btn primary big center" href={joinLink(back.code, back.fp, back.password)} style="text-decoration:none">
       <Icon name="undo" /> Back to room <span class="code">{back.code}</span>
     </a>
   {/if}

@@ -38,13 +38,14 @@ const LAST_ROOM_MAX_AGE_MS = 12 * 3600_000
 export interface LastRoom {
   code: string
   fp: string
+  password: string
   at: number
 }
 
 /** Remember the room this phone sits in, so the home screen can offer to go back after a closed tab. */
-export function rememberRoom(code: string, fp?: string) {
+export function rememberRoom(code: string, fp?: string, password?: string) {
   try {
-    localStorage.setItem(LAST_ROOM_KEY, JSON.stringify({ code, fp: fp ?? '', at: Date.now() } satisfies LastRoom))
+    localStorage.setItem(LAST_ROOM_KEY, JSON.stringify({ code, fp: fp ?? '', password: password ?? '', at: Date.now() } satisfies LastRoom))
   } catch {
     /* storage unavailable */
   }
@@ -175,7 +176,7 @@ export class ClientGame {
     switch (m.t) {
       case 'welcome':
         localStorage.setItem(this.tokenKey, m.token)
-        rememberRoom(this.code, this.fp)
+        rememberRoom(this.code, this.fp, (this.info ?? this.loadInfo())?.password)
         this.patch({ stage: 'joined', me: { id: m.playerId, role: m.role }, acked: m.have, started: m.started })
         this.onWelcome(m)
         break
