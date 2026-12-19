@@ -1,5 +1,5 @@
 /** Tiny synthesized sound effects (Web Audio, no asset files). Host screen only. */
-const KEY = 'tpp-muted'
+const KEY = 'snapster-muted'
 let ctx: AudioContext | null = null
 let muted = typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === '1'
 

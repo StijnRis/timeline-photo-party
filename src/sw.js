@@ -6,8 +6,8 @@
 
 const BUILD = '__BUILD_ID__'
 const PRECACHE = /** @type {string[]} */ (__PRECACHE__)
-const APP_CACHE = `tpp-app-${BUILD}`
-const MODEL_CACHE = 'tpp-models' // 7 MB of face models, kept across deploys
+const APP_CACHE = `snapster-app-${BUILD}`
+const MODEL_CACHE = 'snapster-models' // 7 MB of face models, kept across deploys
 const KEEP_BUILDS = 2 // an open tab of the previous build may still fetch its lazy chunks
 
 const scope = self.registration.scope
@@ -27,7 +27,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      const apps = (await caches.keys()).filter((k) => k.startsWith('tpp-app-')).sort()
+      const apps = (await caches.keys()).filter((k) => k.startsWith('snapster-app-')).sort()
       await Promise.all(apps.slice(0, Math.max(0, apps.length - KEEP_BUILDS)).map((k) => caches.delete(k)))
       await self.clients.claim()
     })(),

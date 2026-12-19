@@ -1,4 +1,4 @@
-# Timeline Photo Party
+# Snapster
 
 [![Deploy](https://github.com/StijnRis/timeline-photo-party/actions/workflows/deploy.yml/badge.svg)](https://github.com/StijnRis/timeline-photo-party/actions/workflows/deploy.yml)
 [![CI](https://github.com/StijnRis/timeline-photo-party/actions/workflows/ci.yml/badge.svg)](https://github.com/StijnRis/timeline-photo-party/actions/workflows/ci.yml)

@@ -1,5 +1,5 @@
 /**
- * Host identity. The PeerJS id of a room (`tpp-<code>`) lives on a shared public
+ * Host identity. The PeerJS id of a room (`snapster-<code>`) lives on a shared public
  * signalling server, so anyone who knows the code could register it while the
  * host is briefly offline and pretend to be the host. To prevent that, the host
  * makes a throw-away ECDSA key pair per room. The join link/QR carries the
@@ -25,7 +25,7 @@ export async function fingerprint(pub: ArrayBuffer): Promise<string> {
 }
 
 function payload(code: string, nonce: ArrayBuffer): ArrayBuffer {
-  const head = enc.encode(`tpp-auth-v1:${code.toUpperCase()}:`)
+  const head = enc.encode(`snapster-auth-v1:${code.toUpperCase()}:`)
   const out = new Uint8Array(head.length + nonce.byteLength)
   out.set(head)
   out.set(new Uint8Array(nonce), head.length)

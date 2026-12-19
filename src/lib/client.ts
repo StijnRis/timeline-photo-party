@@ -32,7 +32,7 @@ export interface JoinInfo {
   password: string
 }
 
-const LAST_ROOM_KEY = 'tpp-last-room'
+const LAST_ROOM_KEY = 'snapster-last-room'
 const LAST_ROOM_MAX_AGE_MS = 12 * 3600_000
 
 export interface LastRoom {
@@ -82,7 +82,7 @@ export class ClientGame {
     private fp?: string,
     net: ClientTransport = new ClientNet(code, fp),
   ) {
-    this.tokenKey = `tpp-token-${code}`
+    this.tokenKey = `snapster-token-${code}`
     this.ui = writable<ClientUi>({
       stage: 'connecting',
       online: false,

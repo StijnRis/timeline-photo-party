@@ -27,7 +27,7 @@
 
 <div class="narrow col" style="min-height:100dvh;justify-content:center;gap:20px">
   <div class="col">
-    <h1 class="brand"><Icon name="camera" size={32} /> Timeline Photo Party</h1>
+    <h1 class="brand"><Icon name="camera" size={32} /> Snapster</h1>
     <p style="font-size:1.1rem;margin:0">
       A party game for friends in the same room: guess <b>when</b> (or <b>where</b>) each other's photos were taken. Inspired by Hitster, but played with your
       own camera rolls.

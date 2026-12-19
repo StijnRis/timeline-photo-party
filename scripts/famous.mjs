@@ -22,7 +22,7 @@ async function ask(cls, links) {
   for (let attempt = 1; attempt <= 4; attempt++) {
     try {
       const r = await fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query), {
-        headers: { Accept: 'application/sparql-results+json', 'User-Agent': 'timeline-photo-party-build/0.1' },
+        headers: { Accept: 'application/sparql-results+json', 'User-Agent': 'snapster-build/0.1' },
         signal: AbortSignal.timeout(110_000),
       })
       if (r.ok) return (await r.json()).results.bindings

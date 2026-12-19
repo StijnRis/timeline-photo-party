@@ -785,7 +785,7 @@ export class HostGame {
   // ---- event log (shown to the host so problems are never silent) --------------
   log(level: LogEntry['level'], msg: string) {
     const entry: LogEntry = { at: Date.now(), level, msg }
-    if (level !== 'info') console.warn('[tpp]', msg)
+    if (level !== 'info') console.warn('[snapster]', msg)
     this.ui.update((u) => ({ ...u, log: [...u.log.slice(-99), entry] }))
   }
 

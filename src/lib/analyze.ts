@@ -208,7 +208,7 @@ export async function avatarFrom(source: CanvasImageSource, size = 96): Promise<
 }
 
 // ---- index cache for the USB library ---------------------------------------
-const store = typeof indexedDB !== 'undefined' ? createStore('tpp-index', 'analysis') : undefined
+const store = typeof indexedDB !== 'undefined' ? createStore('snapster-index', 'analysis') : undefined
 
 const key = (f: File) => `${f.name}|${f.size}|${f.lastModified}`
 

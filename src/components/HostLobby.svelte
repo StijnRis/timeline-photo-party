@@ -105,7 +105,7 @@
 
 <div class="wrap col">
   <div class="row" style="justify-content:space-between">
-    <h1 class="brand" style="margin:0"><Icon name="camera" size={28} /> Timeline Photo Party</h1>
+    <h1 class="brand" style="margin:0"><Icon name="camera" size={28} /> Snapster</h1>
     <div class="row">
       <span class="tag" class:ok={$ui.net === 'ready'} class:bad={$ui.net === 'error'}>
         {$ui.net === 'ready'

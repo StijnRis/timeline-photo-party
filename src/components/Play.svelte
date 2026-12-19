@@ -19,7 +19,7 @@
 
   const SELFIE_STEPS = ['Look straight at the camera', 'Smile or pull a face', 'Turn your head a little to the side']
 
-  let name = $state(localStorage.getItem('tpp-name') ?? '')
+  let name = $state(localStorage.getItem('snapster-name') ?? '')
   let role = $state<Role>('player')
   let password = $state(untrack(() => pw))
   // one entry per selfie: preview + embedding (null when no face model / no face found)
@@ -123,7 +123,7 @@
 
   function join(e: Event) {
     e.preventDefault()
-    localStorage.setItem('tpp-name', name)
+    localStorage.setItem('snapster-name', name)
     game.join({ name: name.trim(), role, password })
   }
 

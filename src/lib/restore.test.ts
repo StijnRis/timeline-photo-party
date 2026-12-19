@@ -164,8 +164,8 @@ describe('host crash and resume', () => {
   })
 
   it('does not offer a finished or stale game', async () => {
-    store.set('tpp-host-session', { v: 1, at: Date.now() - 13 * 3600_000, code: 'OLD111', identity: {}, engine: { phase: 'game' }, metaIds: [] })
+    store.set('snapster-host-session', { v: 1, at: Date.now() - 13 * 3600_000, code: 'OLD111', identity: {}, engine: { phase: 'game' }, metaIds: [] })
     expect(await loadSession()).toBeNull()
-    expect(store.has('tpp-host-session')).toBe(false)
+    expect(store.has('snapster-host-session')).toBe(false)
   })
 })

@@ -138,7 +138,7 @@ async function main() {
 
   const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] })
   const faceB64 = fs.readFileSync(path.join(__dirname, 'fixtures/face.jpg')).toString('base64')
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tpp-e2e-'))
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'snapster-e2e-'))
 
   const mk = async (name, vp) => {
     const ctx = await browser.newContext({ viewport: vp })

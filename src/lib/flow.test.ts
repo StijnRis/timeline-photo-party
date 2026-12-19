@@ -37,7 +37,7 @@ describe('joining', () => {
     await flush()
     const welcome = a.received.find((m) => m.t === 'welcome')
     expect(welcome).toMatchObject({ t: 'welcome', role: 'player', started: false })
-    expect(localStorage.getItem('tpp-token-ABC123')).toBeTruthy()
+    expect(localStorage.getItem('snapster-token-ABC123')).toBeTruthy()
     expect(snapOf(a)?.players.map((p) => p.name)).toEqual(['Ann'])
     host.destroy()
   })
@@ -174,7 +174,7 @@ describe('a whole round over the wire', () => {
       p.game.start()
       p.game.join({ name: i ? 'Bob' : 'Ann', role: 'player', password: '' })
       await flush()
-      localStorage.removeItem('tpp-token-ABC123') // the second phone is a different browser
+      localStorage.removeItem('snapster-token-ABC123') // the second phone is a different browser
       p.game.onWant = (id) => p.send({ t: 'photo-data', id, data: new Uint8Array(400).buffer })
       p.game.net.send({ t: 'meta', items: Array.from({ length: 12 }, (_, k) => meta(k, i)) })
     }

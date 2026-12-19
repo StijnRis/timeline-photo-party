@@ -1,6 +1,6 @@
 {
-  "name": "Timeline Photo Party",
-  "short_name": "Photo Party",
+  "name": "Snapster",
+  "short_name": "Snapster",
   "description": "A Hitster-style party game played with your friends' own photos",
   "start_url": "./",
   "scope": "./",

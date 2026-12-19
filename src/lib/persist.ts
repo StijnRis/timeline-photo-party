@@ -7,9 +7,9 @@ import type { CardPub, MetaItem, Role, Settings } from './types'
  * saved token as soon as the room is back. Everything stays in this browser.
  */
 
-const SESSION_KEY = 'tpp-host-session'
-const META_PREFIX = 'tpp-meta-'
-const THUMB_PREFIX = 'tpp-thumb-'
+const SESSION_KEY = 'snapster-host-session'
+const META_PREFIX = 'snapster-meta-'
+const THUMB_PREFIX = 'snapster-thumb-'
 const MAX_AGE_MS = 12 * 3600_000
 
 export interface SavedPlayer {
@@ -107,7 +107,7 @@ export const loadThumb = (id: string) => safe(() => get<Blob>(THUMB_PREFIX + id)
  * Phone side: the photos the host picked (file + light metadata) are kept per room, so a refreshed
  * phone can still analyse them and hand them over when they are played.
  */
-const phoneKey = (code: string, id: string) => `tpp-phone-${code}-${id}`
+const phoneKey = (code: string, id: string) => `snapster-phone-${code}-${id}`
 
 export interface SavedPhonePhoto {
   file: File
@@ -118,12 +118,12 @@ export const savePhonePhoto = (code: string, id: string, p: SavedPhonePhoto) => 
 
 export const loadPhonePhotos = (code: string) =>
   safe(async () => {
-    const mine = (await keys()).filter((k): k is string => typeof k === 'string' && k.startsWith(`tpp-phone-${code}-`))
+    const mine = (await keys()).filter((k): k is string => typeof k === 'string' && k.startsWith(`snapster-phone-${code}-`))
     return (await getMany<SavedPhonePhoto>(mine)).filter((p): p is SavedPhonePhoto => !!p)
   }, [] as SavedPhonePhoto[])
 
 export const clearPhonePhotos = (code: string) =>
   safe(async () => {
-    const mine = (await keys()).filter((k): k is string => typeof k === 'string' && k.startsWith(`tpp-phone-${code}-`))
+    const mine = (await keys()).filter((k): k is string => typeof k === 'string' && k.startsWith(`snapster-phone-${code}-`))
     if (mine.length) await delMany(mine)
   }, undefined)
