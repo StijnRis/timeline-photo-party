@@ -6,3 +6,4 @@ docs
 e2e/out
 *.md
 coverage
+src/data/famous.json

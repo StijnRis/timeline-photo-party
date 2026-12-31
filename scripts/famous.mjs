@@ -35,7 +35,7 @@ async function ask(cls, links) {
 }
 
 for (const cls of CLASSES) {
-  for (let top = MAX_LINKS; top >= MIN_LINKS; ) {
+  for (let top = MAX_LINKS; top >= MIN_LINKS;) {
     const step = top >= 40 ? 10 : 1
     const links = Array.from({ length: step }, (_, i) => top - i).filter((n) => n >= MIN_LINKS)
     const key = `${cls}:${links[0]}-${links[links.length - 1]}`
