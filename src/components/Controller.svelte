@@ -6,6 +6,7 @@
   import Timer from './Timer.svelte'
   import GeoMap from './LazyGeoMap.svelte'
   import { fmtKm } from '../lib/geo'
+  import { cardMarkers, PIN_COLOR, revealMarkers } from '../lib/markers'
   import type { LatLon } from '../lib/types'
 
   let { game }: { game: ClientGame } = $props()
@@ -29,12 +30,8 @@
   let myPin = $state<LatLon | null>(null)
   const iGuessed = $derived(!!snap?.turn?.guessed.includes(meId))
   /** the active player's cards, shown on the map in map mode */
-  const cardMarkers = $derived(
-    (active?.cards ?? [])
-      .filter((c) => c.gps)
-      .map((c) => ({ lat: c.gps!.lat, lon: c.gps!.lon, label: String(new Date(c.date).getFullYear()), color: '#8a847a' })),
-  )
-  const activePin = $derived(snap?.turn?.pin ? [{ ...snap.turn.pin, label: `${active?.name}’s pin`, color: '#f0a23b' }] : [])
+  const theirCards = $derived(cardMarkers(active?.cards ?? []))
+  const activePin = $derived(snap?.turn?.pin ? [{ ...snap.turn.pin, label: `${active?.name}’s pin`, color: PIN_COLOR }] : [])
 
   let mySlot = $state<number | null>(null)
   let myVote = $state<number | null>(null)
@@ -82,7 +79,7 @@
   <div class="center muted" style="margin:auto">Connecting…</div>
 {:else}
   <div class="col" style="flex:1">
-    <div class="row" style="justify-content:space-between">
+    <div class="head">
       <b>{me?.name ?? ''}</b>
       {#if !isAudience && me}<span class="tag">{versus ? '' : `${me.tokens} tokens · `}{me.cards.length}/{snap.settings.cardsToWin}</span>{:else}<span
           class="tag"
@@ -130,7 +127,7 @@
             <button class="ghost" onclick={() => (year += 1)} disabled={guessed}>+</button>
           </div>
           <button
-            class="primary big"
+            class="primary big sticky"
             disabled={guessed}
             onclick={() => {
               game.send({ t: 'guess', year })
@@ -153,7 +150,7 @@
       {#if snap.phase === 'turn'}
         {#if versus}
           <div class="panel col">
-            <div class="row" style="justify-content:space-between">
+            <div class="head">
               <h2 style="margin:0">Where was this taken?</h2>
               <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
             </div>
@@ -161,19 +158,19 @@
           </div>
         {:else if cardMap}
           <div class="panel col">
-            <div class="row" style="justify-content:space-between">
+            <div class="head">
               <h2 style="margin:0">{iAmActive ? 'Your turn: where was this taken?' : `${active?.name} is pinning…`}</h2>
               <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
             </div>
             <p class="muted" style="margin:0">
               {iAmActive
-                ? 'Your pin must be closer to the real spot than every card on your map (blue). Tap the map, then lock in.'
-                : `Blue dots are ${active?.name}’s cards. Their pin must beat all of them.`}
+                ? 'Tap the map, then lock in. Your pin must be closer to the real spot than all your cards (grey dots).'
+                : `Grey dots are ${active?.name}’s cards. Their pin must beat all of them.`}
             </p>
             <GeoMap
               pick={iAmActive}
               value={iAmActive ? myPin : null}
-              markers={cardMarkers}
+              markers={theirCards}
               onpick={(p) => {
                 myPin = p
                 buzz(20)
@@ -181,7 +178,7 @@
             />
             {#if iAmActive}
               <button
-                class="primary big"
+                class="primary big sticky"
                 disabled={!myPin}
                 onclick={() => {
                   game.send({ t: 'mapguess', lat: myPin!.lat, lon: myPin!.lon })
@@ -194,11 +191,11 @@
           </div>
         {:else if iAmActive}
           <div class="panel col">
-            <div class="row" style="justify-content:space-between">
+            <div class="head">
               <h2 style="margin:0">Your turn: look at the screen</h2>
               <Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
             </div>
-            <p class="muted" style="margin:0">Tap the spot on your timeline where the photo belongs.</p>
+            <p class="muted" style="margin:0">When was it taken? Tap the gap on your timeline, then lock in.</p>
             <Timeline
               cards={me?.cards ?? []}
               interactive={!snap.paused && !snap.loading}
@@ -210,7 +207,7 @@
               }}
             />
             <button
-              class="primary big"
+              class="primary big sticky"
               disabled={mySlot == null || snap.paused || snap.loading}
               onclick={() => {
                 game.send({ t: 'lock' })
@@ -222,7 +219,7 @@
           </div>
         {:else}
           <div class="panel col">
-            <div class="row" style="justify-content:space-between">
+            <div class="head">
               <h3 style="margin:0">{active?.name} is placing a photo…</h3>
               <Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
             </div>
@@ -241,7 +238,7 @@
         {/if}
       {:else if snap.phase === 'challenge'}
         <div class="panel col">
-          <div class="row" style="justify-content:space-between">
+          <div class="head">
             <h3 style="margin:0">{iAmActive ? 'Locked in. Waiting for challengers…' : `${active?.name} chose a spot`}</h3>
             <Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.challengeSeconds * 1000} />
           </div>
@@ -257,14 +254,14 @@
               <GeoMap
                 pick
                 value={myPin}
-                markers={[...cardMarkers, ...activePin]}
+                markers={[...theirCards, ...activePin]}
                 onpick={(p) => {
                   myPin = p
                   buzz(20)
                 }}
               />
               <button
-                class="primary big"
+                class="primary big sticky"
                 disabled={myPin == null}
                 onclick={() => {
                   game.send({ t: 'mapguess', lat: myPin!.lat, lon: myPin!.lon })
@@ -285,7 +282,7 @@
                 }}
               />
               <button
-                class="primary big"
+                class="primary big sticky"
                 disabled={myChallenge == null || snap.paused}
                 onclick={() => {
                   game.send({ t: 'challenge', slot: myChallenge! })
@@ -324,6 +321,7 @@
               You didn’t pin the map this time.
             </p>{/if}
           {#if r.cardsTo.includes(meId)}<p style="color:var(--green)">The card is yours now.</p>{/if}
+          {#if r.map}<GeoMap markers={revealMarkers(r.map, snap.players)} />{/if}
         </div>
       {/if}
     {/if}
@@ -335,8 +333,8 @@
       </div>
     {/if}
 
-    <div class="row" style="justify-content:center;margin-top:auto">
-      {#each EMOJI as e}<button class="ghost" style="font-size:1.4rem;padding:.4em .6em" onclick={() => react(e)} aria-label="React {e}">{e}</button>{/each}
+    <div class="reactions">
+      {#each EMOJI as e}<button class="ghost emoji" onclick={() => react(e)} aria-label="React {e}">{e}</button>{/each}
     </div>
   </div>
 {/if}
@@ -357,7 +355,7 @@
       }}
     />
     <button
-      class="primary big"
+      class="primary big sticky"
       disabled={!myPin}
       onclick={() => {
         game.send({ t: 'mapguess', lat: myPin!.lat, lon: myPin!.lon })
@@ -380,3 +378,22 @@
   <p>First to {snap!.settings.cardsToWin} cards wins. You have {snap!.settings.turnSeconds} s per turn.</p>
   {#if !versus}<p>After someone locks in, spend a token to challenge. If they were wrong and you were right, you steal the card.</p>{/if}
 {/snippet}
+
+<style>
+  .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .reactions {
+    display: flex;
+    gap: 6px;
+    margin-top: auto;
+  }
+  .emoji {
+    flex: 1;
+    font-size: 1.4rem;
+    padding: 0.3em 0;
+  }
+</style>

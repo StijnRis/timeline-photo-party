@@ -3,8 +3,9 @@
   import { describeNetError, joinLink } from '../lib/net'
   import type { HostGame, HostUpload } from '../lib/host'
   import { onMount } from 'svelte'
-  import { fmtMonth, fmtSecs, secsLeft } from '../lib/format'
+  import { fmtSecs, secsLeft } from '../lib/format'
   import { fmtSpan } from '../lib/stats'
+  import { modeRules } from '../lib/modes'
   import Qr from './Qr.svelte'
   import SettingsForm from './SettingsForm.svelte'
 
@@ -29,6 +30,9 @@
   const pending = $derived($ui.snap.players.filter((p) => p.pending))
   const ix = $derived($ui.index)
   const st = $derived($ui.stats)
+  const needs = $derived(modeRules($ui.snap.settings.gameMode).needs)
+  const usable = $derived(needs === 'date' ? st.dated : st.withLocation)
+  const warm = $derived($ui.warm)
   const maxYear = $derived(Math.max(1, ...st.byPeriod.map((y) => y.count)))
   const nameOf = (id: string) => (id === 'library' ? 'Folder' : ($ui.snap.players.find((p) => p.id === id)?.name ?? '?'))
   const sources = $derived(Object.entries(st.bySource).sort((a, b) => b[1].count - a[1].count))
@@ -187,54 +191,60 @@
     </div>
   {/if}
 
-  <details class="panel">
-    <summary>Photos: {st.total} shared{ix.running ? ' (scanning folder…)' : ''}. Add a folder, see statistics</summary>
-    <div class="col" style="margin-top:12px">
-      <div class="row" style="justify-content:flex-end">
-        <div class="row">
-          <label class="btn small" style="cursor:pointer">
-            <Icon name="folder" /> Load a photo folder
-            <input type="file" multiple webkitdirectory style="display:none" onchange={pickFolder} />
-          </label>
-          <label class="btn small ghost" style="cursor:pointer">
-            <Icon name="image" /> Pick photos
-            <input type="file" multiple accept="image/*" style="display:none" onchange={pickFolder} />
-          </label>
-          {#if ix.running}<button class="ghost small" onclick={() => game.cancelIndex()}>Stop</button>{/if}
-        </div>
+  <div class="panel col">
+    <div class="row" style="justify-content:space-between">
+      <h3 style="margin:0">Photos</h3>
+      <div class="row">
+        <label class="btn small" style="cursor:pointer">
+          <Icon name="folder" /> Load a photo folder
+          <input type="file" multiple webkitdirectory style="display:none" onchange={pickFolder} />
+        </label>
+        <label class="btn small ghost" style="cursor:pointer">
+          <Icon name="image" /> Pick photos
+          <input type="file" multiple accept="image/*" style="display:none" onchange={pickFolder} />
+        </label>
+        {#if ix.running}<button class="ghost small" onclick={() => game.cancelIndex()}>Stop</button>{/if}
       </div>
+    </div>
+
+    {#if ix.total}
+      <div class="bar"><i style="width:{(ix.done / ix.total) * 100}%"></i></div>
+      <div class="muted" style="font-size:.85rem">{ix.running ? 'Scanning folder' : 'Folder scanned'} {ix.done}/{ix.total} {eta}</div>
+    {/if}
+
+    <div class="tiles">
+      <div class="tile"><b>{st.total}</b><span>photos shared</span></div>
+      <div class="tile" class:on={needs === 'date'}><b>{st.dated}</b><span>with a date</span></div>
+      <div class="tile" class:on={needs === 'location'}><b>{st.withLocation}</b><span>with a location</span></div>
+    </div>
+    {#if st.total}
       <div class="muted" style="font-size:.85rem">
-        Players add photos on their phones. Only dates and small previews come to this screen, the full photo is fetched from the phone when it is played.
+        This game mode needs a {needs}: {usable} of {st.total} photos can be played.
       </div>
+      <table>
+        <thead><tr><th>From</th><th>Photos</th><th>With date</th><th>With location</th></tr></thead>
+        <tbody>
+          {#each sources as [id, v]}
+            <tr>
+              <td>{nameOf(id)}</td>
+              <td>{v.count}</td>
+              <td>{v.dated}</td>
+              <td>{v.located}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {:else}
+      <div class="muted">No photos yet. Players add them on their phones.</div>
+    {/if}
 
-      {#if ix.total}
-        <div class="bar"><i style="width:{(ix.done / ix.total) * 100}%"></i></div>
-        <div class="muted" style="font-size:.85rem">
-          {ix.running ? 'Scanning folder' : 'Folder scanned'}
-          {ix.done}/{ix.total}
-          {eta}
-          · {$ui.libraryCount} usable{ix.skipped ? ` · ${ix.skipped} skipped (no date)` : ''}
-        </div>
-      {/if}
-
-      {#if $ui.warm.total}
-        <div class="muted" style="font-size:.85rem">
-          Analysed in the background: {$ui.warm.analysed}/{$ui.warm.total} quick, {$ui.warm.faced} with faces{$ui.facesReady
-            ? ''
-            : ' (faces start once a player shares a selfie)'}
-        </div>
-      {/if}
-
-      <div class="tiles">
-        <div class="tile"><b>{st.total}</b><span>photos shared</span></div>
-        <div class="tile"><b>{st.dated}</b><span>with a date</span></div>
-        <div class="tile"><b>{st.withLocation}</b><span>with a location</span></div>
-        <div class="tile"><b>{st.minDate != null && st.maxDate != null ? fmtSpan(st.minDate, st.maxDate) : '–'}</b><span>time span</span></div>
-      </div>
-
-      {#if st.byPeriod.length}
-        <div>
-          <div class="muted" style="font-size:.85rem;margin-bottom:.3rem">Photos per {st.periodUnit}</div>
+    {#if st.byPeriod.length}
+      <details>
+        <summary>When they were taken, and who is in them</summary>
+        <div class="col" style="margin-top:.6rem">
+          <div class="muted" style="font-size:.85rem">
+            Photos per {st.periodUnit}{st.minDate != null && st.maxDate != null ? `, ${fmtSpan(st.minDate, st.maxDate)}` : ''}
+          </div>
           <div class="chart" role="img" aria-label="Photos per {st.periodUnit}">
             {#each st.byPeriod as y}
               <div class="colbar" title="{y.label}: {y.count}">
@@ -243,39 +253,16 @@
               </div>
             {/each}
           </div>
+          {#if players.length}
+            <div class="muted" style="font-size:.85rem">Times each contestant was found in the photos looked at so far</div>
+            <div class="found">
+              {#each players as p}<span class="tag">{p.name}: {st.appearances[p.id] ?? 0}×</span>{/each}
+            </div>
+          {/if}
         </div>
-      {/if}
-
-      {#if players.length}
-        <div>
-          <div class="muted" style="font-size:.85rem;margin-bottom:.3rem">Photos of each contestant</div>
-          <div class="tiles">
-            {#each players as p}
-              <div class="tile"><b>{st.appearances[p.id] ?? 0}</b><span>{p.name}</span></div>
-            {/each}
-          </div>
-        </div>
-      {/if}
-
-      {#if sources.length}
-        <table>
-          <thead><tr><th>From</th><th>Photos</th><th>Dated</th><th>Span</th></tr></thead>
-          <tbody>
-            {#each sources as [id, v]}
-              <tr>
-                <td>{nameOf(id)}</td>
-                <td>{v.count}</td>
-                <td>{v.dated}</td>
-                <td>{v.minDate != null && v.maxDate != null ? `${fmtMonth(v.minDate)} → ${fmtMonth(v.maxDate)}` : '–'}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      {:else}
-        <div class="muted">No photos yet.</div>
-      {/if}
-    </div>
-  </details>
+      </details>
+    {/if}
+  </div>
 
   <details class="panel">
     <summary>Game settings: first to {$ui.snap.settings.cardsToWin} cards, {$ui.snap.settings.turnSeconds}s per turn</summary>
@@ -295,6 +282,18 @@
   {/if}
 
   {#if $ui.error}<div class="err">{$ui.error}</div>{/if}
+  {#if warm.total && !$ui.snap.settings.famous}
+    <div class="col" style="gap:.3rem">
+      {#if warm.done < warm.total}
+        <div class="bar"><i style="width:{(warm.done / warm.total) * 100}%"></i></div>
+        <div class="muted center" style="font-size:.85rem">
+          Getting photos ready for the game: {warm.done}/{warm.total}. Starting now would wait for the rest.
+        </div>
+      {:else}
+        <div class="center" style="font-size:.85rem;color:var(--green)">{warm.total} photos are ready, the game can start right away.</div>
+      {/if}
+    </div>
+  {/if}
   <!-- hovering (or tapping) the wrapper shows why: disabled buttons do not fire pointer events themselves -->
   <div class="startwrap col">
     <button class="primary big" disabled={!!startBlocked} onclick={() => game.startGame()}>
@@ -307,12 +306,12 @@
 
 {#if prep}
   <div class="prep col center">
-    <h1>Getting the photos ready…</h1>
+    <h1>Finishing the last photos…</h1>
     <div class="slide">
       {#if $ui.slide}<img src={$ui.slide} alt="" />{:else}<Icon name="camera" size={48} />{/if}
     </div>
     <div class="bar" style="width:min(90vw,520px)"><i style="width:{(prep.done / Math.max(1, prep.total)) * 100}%"></i></div>
-    <div class="muted">Looking through {prep.done}/{prep.total} photos picked from across the years and places {prepEta}</div>
+    <div class="muted">Looking through {prep.done}/{prep.total} photos still to do {prepEta}</div>
     {#if prepWorkers.length}
       <div class="col workers">
         <div class="muted">{prepRate.toFixed(1)} photos/s in total</div>
@@ -426,6 +425,9 @@
     grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
     gap: 0.6rem;
   }
+  .tile.on {
+    border-color: var(--accent);
+  }
   .tile {
     background: var(--raised);
     border: 1px solid var(--line);
@@ -440,9 +442,6 @@
     font-size: 1.5rem;
     font-weight: 500;
     text-align: center;
-  }
-  .tile b:has(+ span) {
-    overflow-wrap: anywhere;
   }
   .tile span {
     color: var(--muted);

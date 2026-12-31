@@ -67,7 +67,8 @@ export type Phase =
 
 export interface CardPub {
   id: string
-  date: number
+  /** null when the photo has no date (map modes can still play it) */
+  date: number | null
   hasTime: boolean
   /** where the photo was taken (map modes) */
   gps?: LatLon | null
@@ -109,7 +110,7 @@ export interface MapReveal extends LatLon {
 
 export interface RevealPub {
   photoId: string
-  date: number
+  date: number | null
   hasTime: boolean
   correct: boolean
   /** player that received the card, if any */
@@ -167,9 +168,9 @@ export interface Snapshot {
 
 export interface MetaItem {
   id: string
-  date: number
+  date: number | null
   hasTime: boolean
-  dateSource: 'exif' | 'manual' | 'file'
+  dateSource: 'exif' | 'manual' | 'file' | null
   /** where it was taken (EXIF GPS), needed for the map modes */
   gps?: LatLon | null
   /** The details below are left out in the first quick scan and sent only for photos the host picked. */
@@ -189,7 +190,7 @@ export type ClientMsg =
   /** switch between player and spectator (lobby only); a player then sets up the profile again */
   | { t: 'role'; role: Role }
   | { t: 'faces'; embeddings: ArrayBuffer[] }
-  /** metadata + tiny preview for photos; the full image is only sent when the host asks for it */
+  /** date and place of every photo, plus a tiny preview for the ones the host asked to scan; the full image is only sent when it is played */
   | { t: 'meta'; items: MetaItem[] }
   | { t: 'photo-data'; id: string; data: ArrayBuffer }
   | { t: 'photo-missing'; id: string }

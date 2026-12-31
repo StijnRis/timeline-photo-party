@@ -192,7 +192,16 @@ describe('a whole round over the wire', () => {
   it('refuses photos beyond the per-player limit and tells the phone', async () => {
     const [a] = await twoPlayers()
     for (let from = 12; from < 20_005; from += 200) {
-      a.send({ t: 'meta', items: Array.from({ length: Math.min(200, 20_005 - from) }, (_, k) => ({ id: `x${from + k}`, date: 1_400_000_000_000 + k, hasTime: false, dateSource: 'exif' as const, gps: null })) })
+      a.send({
+        t: 'meta',
+        items: Array.from({ length: Math.min(200, 20_005 - from) }, (_, k) => ({
+          id: `x${from + k}`,
+          date: 1_400_000_000_000 + k,
+          hasTime: false,
+          dateSource: 'exif' as const,
+          gps: null,
+        })),
+      })
     }
     await flush()
     expect(host.engine.players[0].photosReady).toBe(20_000)
@@ -246,16 +255,29 @@ describe('a whole round over the wire', () => {
     host.destroy()
   })
 
-  it('fills in locations later when the host switches to a map mode', async () => {
+  it('takes photos without a date or place, and a date typed in later', async () => {
     const [a] = await twoPlayers()
-    const item = { ...meta(20, 0), id: 'late', gps: null }
+    const item = { ...meta(20, 0), id: 'late', date: null, dateSource: null, gps: null }
     a.send({ t: 'meta', items: [item] })
     await flush()
-    const stored = () => (host as unknown as { metas: { clientId: string; gps: unknown }[] }).metas.find((m) => m.clientId === 'late')
-    expect(stored()?.gps).toBeNull()
-    a.send({ t: 'meta', items: [{ ...item, gps: { lat: 48.85, lon: 2.35 } }] })
+    const stored = () => (host as unknown as { metas: { clientId: string; date: number | null }[] }).metas.find((m) => m.clientId === 'late')
+    expect(stored()?.date).toBeNull()
+    a.send({ t: 'meta', items: [{ ...item, date: 1_500_000_000_000, dateSource: 'manual' }] })
     await flush()
-    expect(stored()?.gps).toEqual({ lat: 48.85, lon: 2.35 })
+    expect(stored()?.date).toBe(1_500_000_000_000)
+    host.destroy()
+  })
+
+  it('analyses picked photos while the lobby waits, so Start has nothing left to do', async () => {
+    const phones = await twoPlayers()
+    const bare = { ...meta(30, 0), id: 'unscanned' }
+    delete bare.thumb
+    phones[0].send({ t: 'meta', items: [bare] })
+    await flush()
+    expect(phones[0].received.some((m) => m.t === 'scan' && m.ids.includes('unscanned'))).toBe(true)
+    phones[0].send({ t: 'meta', items: [{ ...meta(30, 0), id: 'unscanned' }] })
+    await flush()
+    expect(get(host.ui).warm.done).toBe(get(host.ui).warm.total)
     host.destroy()
   })
 

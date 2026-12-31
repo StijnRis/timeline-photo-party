@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS } from './types'
 
 export interface Photo {
   id: string
-  date: number
+  date: number | null
   hasTime: boolean
   ownerId: string | null
   /** where it was taken (only known when the photo had GPS metadata) */
@@ -193,11 +193,16 @@ export class Engine {
     return true
   }
 
+  /** too close in date to a card the player already has */
+  private tooClose(p: EnginePlayer, x: Photo): boolean {
+    const gap = this.settings.minGapDays * DAY
+    return x.date != null && p.cards.some((c) => c.date != null && Math.abs(c.date - x.date!) < gap)
+  }
+
   private takeAnchor(p: EnginePlayer): Photo | null {
     if (!this.deck.length) return null
-    const gap = this.settings.minGapDays * DAY
     const notSelf = this.deck.filter((x) => !x.people.includes(p.id) && x.ownerId !== p.id)
-    const fits = (x: Photo) => !p.cards.some((c) => Math.abs(c.date - x.date) < gap)
+    const fits = (x: Photo) => !this.tooClose(p, x)
     const pool = [notSelf.filter(fits), notSelf, this.deck].find((l) => l.length) as Photo[]
     return this.takeFromDeck(pool[Math.floor(this.rng() * pool.length)])
   }
@@ -209,10 +214,9 @@ export class Engine {
 
   private pickPhoto(a: EnginePlayer): Photo | null {
     if (!this.deck.length) return null
-    const gap = this.settings.minGapDays * DAY
     const isSelf = (p: Photo) => p.people.includes(a.id) || (!a.embeddings.length && p.ownerId === a.id)
     const isOwn = (p: Photo) => isSelf(p) || p.ownerId === a.id
-    const fits = (p: Photo) => !a.cards.some((c) => Math.abs(c.date - p.date) < gap)
+    const fits = (p: Photo) => !this.tooClose(a, p)
     let wantSelf: boolean | null
     switch (this.settings.photoMode) {
       case 'always-self':
@@ -506,7 +510,7 @@ export class Engine {
   private finishOrLightning(force = false) {
     this.pendingEnd = false
     const leaders = this.leaders()
-    if (leaders.length > 1 && !force && this.deck.length > 0) return this.startLightning(leaders.map((l) => l.id))
+    if (leaders.length > 1 && !force && this.datedDeck().length) return this.startLightning(leaders.map((l) => l.id))
     this.finish(leaders.map((l) => l.id))
   }
 
@@ -538,11 +542,16 @@ export class Engine {
     this.changed()
   }
 
+  /** the lightning round asks for the year, so it needs a dated photo */
+  private datedDeck(): Photo[] {
+    return this.deck.filter((p) => p.date != null)
+  }
+
   private startLightning(ids: string[]) {
     this.lightningContenders = ids
     this.lightningGuesses.clear()
     this.lightningReveal = null
-    const pool = this.deck
+    const pool = this.datedDeck()
     const photo = this.takeFromDeck(pool[Math.floor(this.rng() * pool.length)])
     this.lightningPhoto = photo
     this.current = photo
@@ -577,21 +586,22 @@ export class Engine {
     const photo = this.lightningPhoto
     if (!photo || this.phase !== 'lightning' || !this.photoReady) return
     this.clearTimer()
-    const year = new Date(photo.date).getFullYear()
+    const date = photo.date!
+    const year = new Date(date).getFullYear()
     const guesses = this.lightningContenders.map((id) => {
       const g = this.lightningGuesses.get(id)
       return { id, year: g ?? 0, diff: g === undefined ? Infinity : Math.abs(g - year) }
     })
     const best = Math.min(...guesses.map((g) => g.diff))
     const winners = best === Infinity ? this.lightningContenders : guesses.filter((g) => g.diff === best).map((g) => g.id)
-    this.lightningReveal = { date: photo.date, guesses, winners }
+    this.lightningReveal = { date, guesses, winners }
     this.phase = 'lightning-reveal'
     this.changed()
   }
 
   private afterLightning() {
     const winners = this.lightningReveal?.winners ?? []
-    if (winners.length === 1 || !this.deck.length) return this.finish(winners)
+    if (winners.length === 1 || !this.datedDeck().length) return this.finish(winners)
     this.startLightning(winners)
   }
 

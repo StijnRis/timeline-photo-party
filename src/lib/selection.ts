@@ -72,7 +72,8 @@ export function spreadSample<T extends { date: number | null; gps?: LatLon | nul
   let lo = Infinity
   let hi = -Infinity
   for (const c of all) {
-    const d = c.date as number
+    const d = c.date
+    if (d == null) continue
     if (d < lo) lo = d
     if (d > hi) hi = d
   }
@@ -84,7 +85,7 @@ export function spreadSample<T extends { date: number | null; gps?: LatLon | nul
   const cosLat = new Float64Array(all.length)
   const has = new Uint8Array(all.length)
   all.forEach((c, i) => {
-    t[i] = ((c.date as number) - lo) / range
+    t[i] = c.date == null ? NaN : (c.date - lo) / range
     if (c.gps) {
       has[i] = 1
       lat[i] = c.gps.lat * rad
@@ -94,7 +95,7 @@ export function spreadSample<T extends { date: number | null; gps?: LatLon | nul
   })
   const norm = Math.log1p(FAR_M / NEAR_M)
   const dist = (i: number, j: number) => {
-    let d = Math.abs(t[i] - t[j])
+    let d = Math.abs(t[i] - t[j]) || 0 // undated: NaN, only the place counts
     if (has[i] && has[j]) {
       const h = Math.sin((lat[j] - lat[i]) / 2) ** 2 + cosLat[i] * cosLat[j] * Math.sin((lon[j] - lon[i]) / 2) ** 2
       const m = 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)))
@@ -138,12 +139,12 @@ function shuffle<T>(arr: T[], rng: () => number): T[] {
   return a
 }
 
-/** Drop undated, tiny, blurry and near-duplicate photos. */
+/** Drop tiny, blurry and near-duplicate photos. */
 export function filterCandidates(items: Candidate[], o: SelectOptions): Candidate[] {
   const minPixels = o.minPixels ?? 300_000
   const minSharp = o.minSharp ?? 6
   const dup = o.dupDistance ?? 6
-  const ok = items.filter((c) => c.date != null && c.w * c.h >= minPixels && c.sharp >= minSharp)
+  const ok = items.filter((c) => c.w * c.h >= minPixels && c.sharp >= minSharp)
   // keep the sharpest of each near-duplicate group (hashes as two 32-bit ints for speed)
   const parts = new Map<string, [number, number]>()
   const split = (h: string): [number, number] => {
@@ -170,7 +171,7 @@ export function filterCandidates(items: Candidate[], o: SelectOptions): Candidat
     const isDup = kept.some((k) => {
       const d = dist(k.hash, c.hash)
       // burst shots: taken within 5 seconds and visually similar-ish
-      return d <= dup || (d <= dup * 3 && Math.abs((k.date as number) - (c.date as number)) < 5000)
+      return d <= dup || (d <= dup * 3 && k.date != null && c.date != null && Math.abs(k.date - c.date) < 5000)
     })
     if (!isDup) kept.push(c)
   }

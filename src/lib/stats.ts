@@ -21,7 +21,7 @@ export interface PhotoStats {
   /** photos over time, bucketed by day, month or year depending on the span */
   byPeriod: { label: string; short: string; count: number }[]
   periodUnit: PeriodUnit
-  bySource: Record<string, { count: number; dated: number; faces: number; minDate: number | null; maxDate: number | null }>
+  bySource: Record<string, { count: number; dated: number; located: number; faces: number; minDate: number | null; maxDate: number | null }>
   appearances: Record<string, number>
 }
 
@@ -100,13 +100,16 @@ export function computeStats(items: StatInput[]): PhotoStats {
   let minDate: number | null = null
   let maxDate: number | null = null
   for (const it of items) {
-    const src = (bySource[it.owner] ??= { count: 0, dated: 0, faces: 0, minDate: null, maxDate: null })
+    const src = (bySource[it.owner] ??= { count: 0, dated: 0, located: 0, faces: 0, minDate: null, maxDate: null })
     src.count++
     if (it.faces > 0) {
       withFaces++
       src.faces++
     }
-    if (it.hasLocation) withLocation++
+    if (it.hasLocation) {
+      withLocation++
+      src.located++
+    }
     for (const p of it.people) appearances[p] = (appearances[p] ?? 0) + 1
     if (it.date != null) {
       dated++

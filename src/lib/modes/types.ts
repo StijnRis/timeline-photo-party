@@ -5,7 +5,7 @@ export interface TurnInput {
   /** the player whose turn it was */
   activeCards: CardPub[]
   activeId: string
-  photo: { date: number; gps?: LatLon | null }
+  photo: { date: number | null; gps?: LatLon | null }
   /** timeline: the gap the active player chose */
   slot: number | null
   /** map: the active player's pin */
@@ -29,8 +29,8 @@ export interface TurnOutcome {
 /** The rules that differ between the game modes; everything else (turns, timers, lightning round) is shared. */
 export interface ModeRules {
   readonly id: GameMode
-  /** photos without GPS metadata cannot be played */
-  readonly needsGps: boolean
+  /** what a photo must have to be played in this mode */
+  readonly needs: 'date' | 'location'
   /** everybody acts at once instead of one active player */
   readonly simultaneous: boolean
   /** cards are dealt to a personal board at the start */

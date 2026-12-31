@@ -104,6 +104,18 @@ button.green {
   border-color: var(--green);
   color: #07150e;
 }
+/* the main action of a long phone screen stays in reach */
+button.sticky {
+  position: sticky;
+  bottom: 22px; /* clear of the version label */
+  z-index: 2;
+}
+button.sticky:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--raised);
+  border-color: var(--line);
+}
 button.small {
   padding: 4px 12px;
   min-height: 32px;

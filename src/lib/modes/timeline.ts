@@ -4,7 +4,7 @@ import type { ModeRules } from './types'
 /** Place the photo in the right gap of your timeline; a correct challenger steals a missed card. */
 export const timelineMode: ModeRules = {
   id: 'timeline',
-  needsGps: false,
+  needs: 'date',
   simultaneous: false,
   startingCards: (s) => s.startingCards,
   resolve({ activeCards, activeId, photo, slot, challenges }) {

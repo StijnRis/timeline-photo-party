@@ -4,17 +4,19 @@ import { analyzeFile, IMAGE_RE, readMeta, resizeToJpeg } from './analyze'
 import { loadHuman } from './faces'
 import type { MetaItem } from './types'
 import { loadPhonePhotos, savePhonePhoto } from './persist'
+import { computeStats } from './stats'
 
 const SCAN_WORKERS = 8
 /** photos a phone analyses at the same time */
 const SCAN_PARALLEL = 3
+/** photos per 'meta' message */
+const BATCH = 50
 
 export const photoId = (f: File) => `${f.size.toString(36)}${f.lastModified.toString(36)}`
 
 export interface UndatedItem {
   id: string
   url: string
-  manual: number | null
 }
 
 export interface PhoneState {
@@ -22,6 +24,9 @@ export interface PhoneState {
   done: number
   total: number
   stored: number
+  /** how many of the stored photos have a date / a location */
+  dated: number
+  located: number
   acked: number
   /** photos the host refused because it keeps at most `limit` per player */
   refused: number
@@ -47,14 +52,10 @@ export interface PhoneState {
  * sent to the host straight away; the full photo stays on the phone until the host picks it.
  */
 export class PhoneLibrary {
-  /** location is only sent when the game mode needs it (map modes) */
-  needGps = false
-  private gpsById = new Map<string, MetaItem['gps']>()
   state: Writable<PhoneState>
   private files = new Map<string, File>()
   private metas = new Map<string, MetaItem>()
   private acked = new Set<string>()
-  private waiting = new Map<string, File>()
   private stop = false
   private wake: { release(): Promise<void> } | null = null
   private cur: PhoneState
@@ -65,6 +66,8 @@ export class PhoneLibrary {
       done: 0,
       total: 0,
       stored: 0,
+      dated: 0,
+      located: 0,
       acked: 0,
       refused: 0,
       limit: 0,
@@ -93,15 +96,24 @@ export class PhoneLibrary {
       if (this.files.has(p.meta.id)) continue
       this.files.set(p.meta.id, p.file)
       this.metas.set(p.meta.id, p.meta)
-      this.gpsById.set(p.meta.id, p.meta.gps)
     }
-    this.set({ stored: this.metas.size })
+    this.count()
   }
 
   /** the host confirmed these ids */
   ack(ids: string[], refused: string[] = [], limit = 0) {
     for (const id of ids) this.acked.add(id)
     this.set({ acked: this.acked.size - refused.length, refused: refused.length, limit })
+  }
+
+  /** what the stored photos have to offer */
+  private count() {
+    const s = computeStats([...this.metas.values()].map((m) => ({ owner: '', date: m.date, faces: 0, hasLocation: !!m.gps, people: [] })))
+    this.set({ stored: s.total, dated: s.dated, located: s.withLocation })
+  }
+
+  private post(game: ClientGame, items: MetaItem[]) {
+    for (let i = 0; i < items.length; i += BATCH) game.send({ t: 'meta', items: items.slice(i, i + BATCH) })
   }
 
   markHave(ids: string[]) {
@@ -135,7 +147,7 @@ export class PhoneLibrary {
     let sent = 0
     const flush = () => {
       if (!batch.length) return
-      game.send({ t: 'meta', items: batch })
+      this.post(game, batch)
       sent += batch.length
       batch = []
     }
@@ -148,7 +160,8 @@ export class PhoneLibrary {
       game.send({ t: 'progress', p: { done: s.done, total: s.total, sent: s.sent, elapsedMs, readMs: s.readMs, running } })
     }
     const sync = () => {
-      this.set({ done, skipped: this.cur.skipped + skipped, stored: this.metas.size, sent, readMs: done ? readTotal / done : 0 })
+      this.set({ done, skipped: this.cur.skipped + skipped, sent, readMs: done ? readTotal / done : 0 })
+      this.count()
       report(true)
     }
     const queue = fresh.slice().reverse()
@@ -161,15 +174,12 @@ export class PhoneLibrary {
           const { date, gps } = await readMeta(file)
           readTotal += performance.now() - t0
           this.files.set(id, file)
-          if (date == null) {
-            this.waiting.set(id, file)
-            this.set({ undated: [...this.cur.undated, { id, url: URL.createObjectURL(file), manual: null }] })
-          } else {
-            const meta = this.lightMeta(id, date, true, 'exif', gps)
-            this.metas.set(id, meta)
-            batch.push(meta)
-            if (batch.length >= 50) flush()
-          }
+          const meta: MetaItem = { id, date, hasTime: date != null, dateSource: date != null ? 'exif' : null, gps }
+          this.metas.set(id, meta)
+          // every photo is sent, with or without a date or location: which ones can be played depends on the game mode
+          batch.push(meta)
+          if (date == null) this.set({ undated: [...this.cur.undated, { id, url: URL.createObjectURL(file) }] })
+          if (batch.length >= BATCH) flush()
         } catch {
           skipped++
         }
@@ -182,58 +192,34 @@ export class PhoneLibrary {
     }
     await Promise.all(Array.from({ length: SCAN_WORKERS }, worker))
     flush()
-    this.set({ done, skipped: this.cur.skipped + skipped, stored: this.metas.size, sent, readMs: done ? readTotal / done : 0 })
+    this.set({ done, skipped: this.cur.skipped + skipped, sent, readMs: done ? readTotal / done : 0 })
+    this.count()
     this.set({ analysing: false, endedAt: Date.now(), note: this.stop ? 'Stopped' : '' })
     report(false)
     this.wake?.release().catch(() => {})
   }
 
-  private lightMeta(id: string, date: number, hasTime: boolean, dateSource: MetaItem['dateSource'], gps: MetaItem['gps']): MetaItem {
-    this.gpsById.set(id, gps ?? null)
-    return { id, date, hasTime, dateSource, gps: this.needGps ? (gps ?? null) : null }
+  /** the user typed an approximate month for a photo without EXIF date */
+  setManual(id: string, month: string, game: ClientGame) {
+    const meta = this.metas.get(id)
+    const m = /^(\d{4})-(\d{2})$/.exec(month)
+    if (!meta || !m) return
+    meta.date = new Date(Number(m[1]), Number(m[2]) - 1, 15, 12).getTime()
+    meta.dateSource = 'manual'
+    this.set({ undated: this.cur.undated.filter((u) => u.id !== id) })
+    this.count()
+    this.post(game, [meta])
   }
 
   /**
-   * The host may switch to a map mode after photos were already shared without a location.
-   * Then the locations are sent afterwards (the host fills them in), and only then.
+   * Send again what the host may not have (messages get lost when a phone sleeps or switches apps): photos it
+   * has not acknowledged, and typed dates, since an acknowledgement does not say whether the date arrived.
    */
-  setNeedGps(on: boolean, game: ClientGame) {
-    if (on === this.needGps) return
-    this.needGps = on
-    if (!on) return
-    const updates: MetaItem[] = []
-    for (const m of this.metas.values()) {
-      const gps = this.gpsById.get(m.id)
-      if (gps && !m.gps) {
-        m.gps = gps
-        updates.push(m)
-      }
-    }
-    for (let i = 0; i < updates.length; i += 8) game.send({ t: 'meta', items: updates.slice(i, i + 8) })
-  }
-
-  /** the user typed an approximate month for a photo without EXIF date */
-  async setManual(id: string, month: string, game: ClientGame) {
-    const w = this.waiting.get(id)
-    const m = /^(\d{4})-(\d{2})$/.exec(month)
-    if (!w || !m) return
-    const date = new Date(Number(m[1]), Number(m[2]) - 1, 15, 12).getTime()
-    const meta = this.lightMeta(id, date, false, 'manual', (await readMeta(w)).gps)
-    this.metas.set(id, meta)
-    this.waiting.delete(id)
-    this.set({ undated: this.cur.undated.filter((u) => u.id !== id), stored: this.metas.size })
-    game.send({ t: 'meta', items: [meta] })
-  }
-
-  skipUndated(id: string) {
-    this.waiting.delete(id)
-    this.set({ undated: this.cur.undated.filter((u) => u.id !== id) })
-  }
-
-  /** after a reconnect: send everything the host has not acknowledged */
   resend(game: ClientGame) {
-    const todo = [...this.metas.values()].filter((m) => !this.acked.has(m.id))
-    for (let i = 0; i < todo.length; i += 8) game.send({ t: 'meta', items: todo.slice(i, i + 8) })
+    this.post(
+      game,
+      [...this.metas.values()].filter((m) => !this.acked.has(m.id) || m.dateSource === 'manual'),
+    )
   }
 
   /** The host picked these photos: the slow analysis (decoding, preview, faces) happens only for them. */
@@ -289,9 +275,5 @@ export class PhoneLibrary {
     } catch {
       game.send({ t: 'photo-missing', id })
     }
-  }
-
-  get count() {
-    return this.files.size
   }
 }

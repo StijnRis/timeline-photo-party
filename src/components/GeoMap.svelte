@@ -3,19 +3,13 @@
   import L from 'leaflet'
   import 'leaflet/dist/leaflet.css'
   import type { LatLon } from '../lib/types'
-
-  export interface MapMarker extends LatLon {
-    label: string
-    color: string
-    /** the real location */
-    truth?: boolean
-  }
+  import { PIN_COLOR, type MapMarker } from '../lib/markers'
 
   let {
     pick = false,
     value = null,
     markers = [],
-    height = '320px',
+    height = 'min(62dvh, 640px)',
     onpick,
   }: {
     /** tapping the map drops a pin */
@@ -30,6 +24,13 @@
   let map: L.Map | undefined
   let layer: L.LayerGroup | undefined
   let pin: L.Marker | undefined
+  /** what the view was last fitted to: redraws with the same spots must not undo the player's zoom */
+  let fitted = ''
+
+  function fit() {
+    if (markers.length)
+      map?.fitBounds(L.latLngBounds(markers.map((m) => [m.lat, m.lon] as [number, number])), { padding: [50, 50], maxZoom: 12, animate: false })
+  }
 
   const dot = (color: string, truth?: boolean) =>
     L.divIcon({
@@ -46,9 +47,16 @@
     }).addTo(map)
     layer = L.layerGroup().addTo(map)
     if (pick) map.on('click', (e: L.LeafletMouseEvent) => onpick?.({ lat: e.latlng.lat, lon: ((((e.latlng.lng + 180) % 360) + 360) % 360) - 180 }))
-    // the container may still be laying out
-    setTimeout(() => map?.invalidateSize(), 50)
-    return () => map?.remove()
+    // the box changes size while the screen lays out (or the phone is turned)
+    const resize = new ResizeObserver(() => {
+      map?.invalidateSize()
+      fit()
+    })
+    resize.observe(el)
+    return () => {
+      resize.disconnect()
+      map?.remove()
+    }
   })
 
   $effect(() => {
@@ -73,7 +81,11 @@
               { color: m.color, weight: 2, dashArray: '6 6', opacity: 0.8 },
             ).addTo(layer)
       }
-      map.fitBounds(L.latLngBounds(markers.map((m) => [m.lat, m.lon] as [number, number])), { padding: [50, 50], maxZoom: 12 })
+    }
+    const key = markers.map((m) => `${m.lat},${m.lon}`).join(' ')
+    if (key !== fitted) {
+      fitted = key
+      fit()
     }
   })
 
@@ -81,7 +93,7 @@
     if (!map) return
     pin?.remove()
     pin = undefined
-    if (value) pin = L.marker([value.lat, value.lon], { icon: dot('#ff4fa3'), interactive: false }).addTo(map)
+    if (value) pin = L.marker([value.lat, value.lon], { icon: dot(PIN_COLOR), interactive: false }).addTo(map)
   })
 </script>
 

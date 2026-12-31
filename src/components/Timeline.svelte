@@ -36,21 +36,24 @@
 
   const maxVotes = $derived(Math.max(1, ...votes))
 
-  /** compact: a line from the first to the last date with a stripe per card */
-  const dates = $derived(cards.map((c) => c.date))
+  /** compact: a line from the first to the last date with a stripe per dated card */
+  const dates = $derived(cards.flatMap((c) => (c.date == null ? [] : [c.date])))
   const lo = $derived(span?.min ?? Math.min(...dates))
   const hi = $derived(span?.max ?? Math.max(...dates))
   const at = (d: number) => (hi > lo ? ((d - lo) / (hi - lo)) * 100 : 50)
 
-  /** vertical: what a slot sits between, always shown */
+  /** vertical (phones): say in words what each gap means */
   function bounds(slot: number) {
-    if (!cards.length) return ''
-    if (slot === 0) return `before ${fmtDate(cards[0].date)}`
-    if (slot === cards.length) return `after ${fmtDate(cards[slot - 1].date)}`
-    return `${fmtDate(cards[slot - 1].date)} – ${fmtDate(cards[slot].date)}`
+    if (!cards.length) return 'Put it here'
+    if (slot === 0) return `Older than ${fmtDate(cards[0].date)}`
+    if (slot === cards.length) return `Newer than ${fmtDate(cards[slot - 1].date)}`
+    return `Between ${fmtDate(cards[slot - 1].date)} and ${fmtDate(cards[slot].date)}`
   }
 
-  /** big screen: when the cards do not fit, drift slowly back and forth */
+  /**
+   * Big screen: keep what matters in the middle (the card just won, the chosen gap, a challenger's mark);
+   * otherwise, when the cards do not fit, drift slowly back and forth.
+   */
   let el = $state<HTMLDivElement>()
   $effect(() => {
     if (!el || vertical || compact || interactive) return
@@ -63,8 +66,14 @@
       const dt = Math.min(100, t - last)
       last = t
       const max = node.scrollWidth - node.clientWidth
+      const focus = node.querySelector('.card.hl') ?? node.querySelector('.slot.sel') ?? node.querySelector('.mark')
       if (max > 0) {
-        if (wait > 0) wait -= dt
+        if (focus) {
+          const box = focus.getBoundingClientRect()
+          const off = box.left + box.width / 2 - (node.getBoundingClientRect().left + node.clientWidth / 2)
+          pos = Math.min(max, Math.max(0, node.scrollLeft + off * Math.min(1, dt / 150)))
+          wait = 2000
+        } else if (wait > 0) wait -= dt
         else {
           pos = Math.min(max, Math.max(0, pos + (dir * dt * 30) / 1000))
           if (pos === 0 || pos === max) {
@@ -81,17 +90,18 @@
 </script>
 
 {#if compact}
-  {#if cards.length}
+  {#if dates.length}
     <div class="range">
       <span>{fmtDate(lo)}</span>
       <div class="line">
-        {#each cards as c (c.id)}<i class="stripe" class:hl={highlight === c.id} style="left:{at(c.date)}%"></i>{/each}
+        {#each cards as c (c.id)}{#if c.date != null}<i class="stripe" class:hl={highlight === c.id} style="left:{at(c.date)}%"></i>{/if}{/each}
       </div>
       <span>{fmtDate(hi)}</span>
     </div>
   {/if}
 {:else}
   <div class="tl" class:vertical class:big bind:this={el}>
+    {#if vertical}<div class="end">Oldest</div>{/if}
     {#each Array(cards.length + 1) as _, slot}
       <button
         class="slot"
@@ -118,6 +128,7 @@
         </div>
       {/if}
     {/each}
+    {#if vertical}<div class="end">Newest</div>{/if}
   </div>
 {/if}
 
@@ -175,8 +186,8 @@
     width: 28px;
   }
   .bound {
-    font-size: 0.8rem;
-    color: var(--muted);
+    font-size: 0.95rem;
+    text-align: left;
   }
   .range {
     display: flex;
@@ -215,8 +226,62 @@
     background: var(--green);
     width: 5px;
   }
+  /* phones: one time axis from oldest (top) to newest, cards are dots on it and the gaps are the buttons */
+  .tl.vertical {
+    position: relative;
+    gap: 6px;
+    padding: 0;
+  }
+  .vertical::before {
+    content: '';
+    position: absolute;
+    left: 9px;
+    top: 10px;
+    bottom: 10px;
+    width: 2px;
+    background: var(--line);
+  }
+  .end {
+    position: relative;
+    padding-left: 32px;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .end::before,
+  .vertical .card::before {
+    content: '';
+    position: absolute;
+    left: 5px;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .vertical .card {
+    position: relative;
+    border: 0;
+    background: none;
+    border-radius: 0;
+    overflow: visible;
+    text-align: left;
+    padding-left: 32px;
+    animation: none;
+  }
+  .vertical .card::before {
+    background: var(--accent);
+    width: 14px;
+    height: 14px;
+    left: 3px;
+    margin-top: -7px;
+  }
   .vertical .card img {
     display: none;
+  }
+  .vertical .d {
+    padding: 2px 0;
+    font-size: 1.15rem;
   }
   .card.hl {
     border-color: var(--green);
@@ -246,9 +311,17 @@
     gap: 2px;
   }
   .vertical .slot {
-    width: 100%;
+    margin-left: 32px;
+    width: calc(100% - 32px);
     min-height: 48px;
     flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 8px 12px;
+  }
+  .vertical .slot.static {
+    min-height: 24px;
+    padding: 0 12px;
   }
   .slot.static {
     border-color: transparent;

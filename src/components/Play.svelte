@@ -27,7 +27,7 @@
   let avatar = $state<string | null>(null)
   let selfieBusy = $state(false)
   let selfieNote = $state('')
-  let tab = $state<'photos' | 'game'>('game')
+  let tab = $state<'photos' | 'game'>('photos')
 
   // after a while without a connection, explain the usual causes instead of spinning forever
   let slow = $state(false)
@@ -81,6 +81,14 @@
   // keep the phone-library counters in sync with host acknowledgements
   $effect(() => {
     lib.ack($ui.acked, $ui.refused, $ui.limit)
+  })
+
+  // anything the host has not confirmed is sent again: a message can get lost while the phone sleeps
+  onMount(() => {
+    const t = setInterval(() => {
+      if ($ui.online && $ui.snap?.phase === 'lobby') lib.resend(game)
+    }, 10000)
+    return () => clearInterval(t)
   })
 
   async function onSelfie(e: Event, slot: number) {
@@ -258,11 +266,11 @@
             Change my selfies
           </button>{/if}
       </div>
-      {#if tab === 'photos'}
+      <!-- stays in the page while hidden: a file input that is removed never reports what was picked -->
+      <div class="col" style="display:{tab === 'photos' ? 'flex' : 'none'}">
         <Uploader {game} {lib} />
-      {:else}
-        <Controller {game} />
-      {/if}
+      </div>
+      {#if tab === 'game'}<Controller {game} />{/if}
     {:else}
       <Controller {game} />
     {/if}

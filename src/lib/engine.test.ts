@@ -77,7 +77,7 @@ describe('engine', () => {
     expect(e.phase).toBe('reveal')
     expect(e.reveal!.correct).toBe(true)
     expect(a.cards.length).toBe(2)
-    expect(a.cards[0].date).toBeLessThanOrEqual(a.cards[1].date)
+    expect(a.cards[0].date).toBeLessThanOrEqual(a.cards[1].date!)
   })
 
   it('wrong placement discards the photo', async () => {
@@ -208,7 +208,7 @@ describe('engine', () => {
     e.advance()
     await settle()
     expect(e.phase).toBe('lightning')
-    const year = new Date(e.current!.date).getFullYear()
+    const year = new Date(e.current!.date!).getFullYear()
     e.guess('p0', year)
     e.guess('p1', year + 5)
     expect(e.phase).toBe('lightning-reveal')
@@ -389,7 +389,7 @@ describe('stress: whole games with many players and photos', () => {
       expect(e.winnerIds.length).toBeGreaterThan(0)
       for (const p of e.players) {
         // timelines are always sorted and tokens never negative
-        expect(p.cards.map((c) => c.date)).toEqual(p.cards.map((c) => c.date).sort((a, b) => a - b))
+        expect(p.cards.map((c) => c.date)).toEqual(p.cards.map((c) => c.date).sort((a, b) => a! - b!))
         expect(p.tokens).toBeGreaterThanOrEqual(0)
       }
       // every card in play is unique across players

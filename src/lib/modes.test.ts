@@ -17,9 +17,9 @@ const input = (over: Partial<TurnInput>): TurnInput => ({
 
 describe('mode rules', () => {
   it('describes each mode', () => {
-    expect(modeRules('timeline')).toMatchObject({ needsGps: false, simultaneous: false })
-    expect(modeRules('map')).toMatchObject({ needsGps: true, simultaneous: false })
-    expect(modeRules('versus')).toMatchObject({ needsGps: true, simultaneous: true })
+    expect(modeRules('timeline')).toMatchObject({ needs: 'date', simultaneous: false })
+    expect(modeRules('map')).toMatchObject({ needs: 'location', simultaneous: false })
+    expect(modeRules('versus')).toMatchObject({ needs: 'location', simultaneous: true })
     expect(modeRules('versus').startingCards({ startingCards: 3 } as never)).toBe(0)
   })
 

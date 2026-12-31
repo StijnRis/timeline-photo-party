@@ -5,6 +5,7 @@ import { createIdentity, identityFromPair, type Identity } from './identity'
 import { cachedAnalysis, dateOrFile, IMAGE_RE, readMeta, resizeToJpeg, type Analysis } from './analyze'
 import { loadHuman, similarity } from './faces'
 import { famousPhoto, loadFamous } from './famous'
+import { playable } from './modes'
 import { matchPeople, selectPhotos, spreadSample, type Candidate } from './selection'
 import { randomDigits, randomId, randomRoomCode } from './format'
 import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
@@ -23,19 +24,17 @@ export interface IndexState {
   running: boolean
   done: number
   total: number
-  skipped: number
   startedAt: number
   finished: boolean
 }
 
-/** Background analysis of folder and phone photos: quick pass (size, blur, duplicates), then faces. */
+/** Background analysis of the photos the game is picked from. */
 export interface WarmState {
+  done: number
   total: number
-  analysed: number
-  faced: number
 }
 
-/** Progress of the analysis of the folder photos that were picked after Start. */
+/** Progress of what the background analysis had not finished when Start was pressed. */
 export interface PrepState {
   done: number
   total: number
@@ -70,7 +69,6 @@ export interface HostUi {
   uploads: Record<string, HostUpload>
   /** a random folder photo shown while preparing (never one of the photos picked for the game) */
   slide: string | null
-  libraryCount: number
   playerPhotos: number
   error: string | null
   /** a phone with a different build tried to join (its build), shown as a popup until dismissed */
@@ -122,8 +120,10 @@ const FETCH_TIMEOUT_MS = 25000
 const SUBSET_FACTOR = 3
 const SCAN_WORKERS = 6
 const ANALYSE_WORKERS = 3
-/** photos a phone is asked to analyse at a time in the background */
+/** photos a phone is asked to analyse at a time */
 const PHONE_BATCH = 12
+/** photos analysed before looking again at which ones are wanted (more may have arrived) */
+const WARM_STEP = 48
 const SLIDE_MS = 2500
 
 /** The data channel may hand binary data over as ArrayBuffer or as a typed-array view; normalise. */
@@ -156,7 +156,9 @@ export class HostGame {
   /** set by Start: the background analysis stops and Start finishes what is missing */
   private stopWarm = false
   private warmRun: Promise<void> | null = null
-  private warmAgain = false
+  /** photos that could not be analysed: not asked for again */
+  private failed = new Set<string>()
+  private warmList: Job[] = []
   private warmCancel: (() => void) | null = null
   /** photos used in earlier rounds of this lobby: a new round prefers others */
   private played = new Set<string>()
@@ -165,7 +167,7 @@ export class HostGame {
   /** phone photos waiting for their analysis, by meta id */
   private pendingScan = new Map<string, MetaPhoto>()
   private facesDone = new Set<string>()
-  private onScanned: ((ownerId: string) => void) | null = null
+  private onScanned: ((ownerId: string, done: boolean) => void) | null = null
   private slideTimer: ReturnType<typeof setInterval> | null = null
   private raf: ReturnType<typeof setTimeout> | null = null
   private wake: { release(): Promise<void> } | null = null
@@ -192,12 +194,11 @@ export class HostGame {
       urls: {},
       currentUrl: null,
       reactions: [],
-      index: { running: false, done: 0, total: 0, skipped: 0, startedAt: 0, finished: false },
-      warm: { total: 0, analysed: 0, faced: 0 },
+      index: { running: false, done: 0, total: 0, startedAt: 0, finished: false },
+      warm: { done: 0, total: 0 },
       prep: null,
       uploads: {},
       slide: null,
-      libraryCount: 0,
       playerPhotos: 0,
       error: null,
       starting: false,
@@ -282,6 +283,7 @@ export class HostGame {
       if (pid && this.connByPlayer.get(pid)?.id === c.id) {
         this.connByPlayer.delete(pid)
         this.engine.setConnected(pid, false)
+        this.release(pid)
         this.log('warn', `${this.engine.player(pid)?.name ?? 'A player'} disconnected`)
       }
     }
@@ -426,6 +428,8 @@ export class HostGame {
     Object.assign(this.engine.settings, patch)
     if (patch.tokens !== undefined && this.engine.phase === 'lobby') for (const p of this.engine.players) p.tokens = patch.tokens
     this.sync()
+    this.statsSoon()
+    void this.warm()
   }
 
   dismissVersionClash() {
@@ -477,6 +481,7 @@ export class HostGame {
       if (now - conn.lastSeen > 20000 && !this.stale.has(pid)) {
         this.stale.add(pid)
         this.engine.setConnected(pid, false)
+        this.release(pid)
         this.log('warn', `${this.engine.player(pid)?.name ?? 'A player'} stopped responding (screen locked or app in the background?)`)
       }
     }
@@ -539,6 +544,7 @@ export class HostGame {
         this.onPhotoData(player.id, msg.id, msg.data)
         break
       case 'photo-missing':
+        this.failed.add(`${player.id}-${msg.id}`)
         this.scanned(`${player.id}-${msg.id}`)
         this.failWaiter(player.id, msg.id, new Error(`${player.name}'s phone no longer has that photo (page reloaded?)`))
         break
@@ -600,6 +606,7 @@ export class HostGame {
       if (existing.pending) conn.send({ t: 'pending' })
       else conn.send({ t: 'welcome', playerId: existing.id, token: existing.token, role: existing.role, have: this.havePhotos(existing.id), started: e.locked })
       conn.send({ t: 'snap', snap: publicSnapshot(e.snapshot()) })
+      void this.warm()
       return
     }
     // one player per connection; a second hello without a valid token is ignored
@@ -670,21 +677,22 @@ export class HostGame {
     const refused: string[] = []
     const added: MetaPhoto[] = []
     for (const it of items.slice(0, 200)) {
-      if (!it || typeof it.id !== 'string' || !isFinite(it.date)) continue
+      if (!it || typeof it.id !== 'string' || (it.date !== null && !isFinite(it.date))) continue
       acked.push(it.id)
       const known = mine.get(it.id)
       if (known) {
-        // a phone shares locations later when the host switches to a map mode
-        if (!known.gps && it.gps) {
-          known.gps = it.gps
+        // a date typed in on the phone afterwards
+        if (known.date == null && it.date != null) {
+          known.date = it.date
           added.push(known)
         }
+        if (!it.thumb) this.failed.delete(known.id) // picked again on the phone
         // details of a photo the host picked
         if (it.thumb && (!detailed(known) || this.pendingScan.has(known.id))) {
           if (this.fillDetails(known, it)) {
             if (this.scanFaces && this.pendingScan.has(known.id)) this.facesDone.add(known.id)
             added.push(known)
-          }
+          } else this.failed.add(known.id)
           this.scanned(known.id)
         }
         continue
@@ -718,7 +726,7 @@ export class HostGame {
     this.connByPlayer.get(ownerId)?.send({ t: 'meta-ack', ids: acked, ...(refused.length ? { refused, limit: MAX_PHOTOS_PER_PLAYER } : {}) })
     this.statsSoon()
     this.scheduleSync()
-    if (!this.stopWarm) void this.warm()
+    void this.warm()
   }
 
   private fillDetails(m: MetaPhoto, it: MetaItem): boolean {
@@ -809,10 +817,13 @@ export class HostGame {
     const people = (faces: Float32Array[]) => (ready && roster.length ? matchPeople(faces, roster, similarity, thr) : [])
     return computeStats([
       ...this.metas.map((m) => ({ owner: m.ownerId, date: m.date, faces: m.faces.length, hasLocation: !!m.gps, people: people(m.faces) })),
-      ...this.library.flatMap((l) => {
-        const date = dateOf(l, this.engine.settings.allowFileDates)
-        return date == null ? [] : [{ owner: 'library', date, faces: l.a?.faces.length ?? 0, hasLocation: !!l.gps, people: l.a ? people(l.a.faces) : [] }]
-      }),
+      ...this.library.map((l) => ({
+        owner: 'library',
+        date: dateOf(l, this.engine.settings.allowFileDates),
+        faces: l.a?.faces.length ?? 0,
+        hasLocation: !!l.gps,
+        people: l.a ? people(l.a.faces) : [],
+      })),
     ])
   }
 
@@ -836,74 +847,80 @@ export class HostGame {
     const images = files.filter((f) => IMAGE_RE.test(f.name) || f.type.startsWith('image/'))
     this.abortIndex = false
     this.stopWarm = false
-    const allow = this.engine.settings.allowFileDates
-    const ix: IndexState = { running: true, done: 0, total: images.length, skipped: 0, startedAt: Date.now(), finished: false }
+    const ix: IndexState = { running: true, done: 0, total: images.length, startedAt: Date.now(), finished: false }
     const library: LibItem[] = []
     this.library = library
-    this.patch({ index: { ...ix }, libraryCount: 0 })
+    this.failed.clear() // folder photos are known by their position, which starts over
+    this.patch({ index: { ...ix } })
     const queue = images.slice().reverse()
     const worker = async () => {
       for (let file = queue.pop(); file && !this.abortIndex; file = queue.pop()) {
         const m = await readMeta(file)
         const it: LibItem = { file, exifDate: m.date, gps: m.gps }
         library.push(it)
-        if (dateOf(it, allow) == null) ix.skipped++
-        ix.done++
-        if (ix.done % 50 === 0) this.patch({ index: { ...ix }, libraryCount: ix.done - ix.skipped })
+        if (++ix.done % 50 === 0) {
+          this.patch({ index: { ...ix } })
+          this.statsSoon()
+        }
       }
     }
     this.scan = Promise.all(Array.from({ length: SCAN_WORKERS }, worker)).then(() => {
       ix.running = false
       ix.finished = !this.abortIndex
       this.statsSoon()
-      this.patch({ index: { ...ix }, libraryCount: ix.done - ix.skipped })
+      this.patch({ index: { ...ix } })
       void this.warm()
     })
     return this.scan
   }
 
   /**
-   * Analyse folder and phone photos in the background, in random order so any prefix is a fair
-   * sample: first a quick pass over everything (decode, size, blur, duplicate hash), then a face pass
-   * once a selfie exists. Start stops this and only finishes what its own picks still miss.
-   * Calling it again while it runs makes it look again (new photos).
+   * Analyse, while the lobby waits, exactly the photos Start needs, so that pressing Start has nothing
+   * left to do. It looks again after every step, so new photos, selfies and settings are picked up.
    */
   private warm(): Promise<void> {
-    if (this.warmRun) {
-      this.warmAgain = true
-      return this.warmRun
-    }
-    return (this.warmRun = (async () => {
+    if (this.stopWarm || this.engine.phase !== 'lobby' || this.engine.settings.famous) return Promise.resolve()
+    // starts on a later tick, so `warmRun` is set before anything can finish and clear it
+    return (this.warmRun ??= Promise.resolve().then(async () => {
       const stopped = new Promise<void>((resolve) => (this.warmCancel = resolve))
       try {
-        do {
-          this.warmAgain = false
-          for (const faces of [false, true]) {
-            if (faces && !(this.rosterNow().length && (await this.ensureFaces()))) break
-            await this.analyse(this.shuffled(this.candidates().filter((c) => !this.analysed(c, faces))), faces, stopped, () => this.warmProgress())
-          }
-        } while (this.warmAgain && !this.stopWarm)
+        while (!this.stopWarm) {
+          const faces = this.rosterNow().length > 0 && !!(await this.ensureFaces())
+          const todo = this.missing(faces)
+          this.warmProgress(faces)
+          if (!todo.length) break
+          await this.analyse(todo.slice(0, WARM_STEP), faces, stopped, () => this.warmProgress(faces))
+        }
       } finally {
         this.warmRun = null
         this.warmCancel = null
         this.statsSoon()
       }
-    })())
+    }))
   }
 
-  private warmProgress() {
-    const all = this.candidates()
-    this.patch({
-      warm: { total: all.length, analysed: all.filter((c) => this.analysed(c, false)).length, faced: all.filter((c) => this.analysed(c, true)).length },
-    })
+  private warmProgress(faces: boolean) {
+    this.patch({ warm: { total: this.warmList.length, done: this.warmList.filter((c) => this.analysed(c, faces)).length } })
   }
 
-  private shuffled<T>(items: T[]): T[] {
-    for (let i = items.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
-      ;[items[i], items[j]] = [items[j], items[i]]
-    }
-    return items
+  /**
+   * The photos the game is picked from: about SUBSET_FACTOR x deckSize of those the mode can play,
+   * spread over time and place, from phones and folder alike. No randomness, so the background
+   * analysis and Start agree on them.
+   */
+  private wanted(): Job[] {
+    const e = this.engine
+    const pool = this.unplayed(
+      this.candidates().filter((c) => playable(e.rules, c)),
+      e.settings.deckSize,
+    )
+    return spreadSample(pool, e.settings.deckSize * SUBSET_FACTOR, () => 0.5)
+  }
+
+  /** The wanted photos that still have to be analysed and can be: phones that are away are not waited for. */
+  private missing(faces: boolean): Job[] {
+    this.warmList = this.wanted()
+    return this.warmList.filter((c) => !this.analysed(c, faces) && !this.failed.has(c.id) && (!c.meta || !!this.engine.player(c.meta.ownerId)?.connected))
   }
 
   /** Every photo the game could use, from the folder and from the phones alike. */
@@ -911,15 +928,15 @@ export class HostGame {
     const e = this.engine
     const allow = e.settings.allowFileDates
     return [
-      ...this.library.flatMap((it, i) => (dateOf(it, allow) != null ? [{ id: `lib-${i}`, lib: it, date: dateOf(it, allow), gps: it.gps }] : [])),
+      ...this.library.map((it, i) => ({ id: `lib-${i}`, lib: it, date: dateOf(it, allow), gps: it.gps })),
       ...this.metas.filter((m) => e.player(m.ownerId)).map((m) => ({ id: m.id, meta: m, date: m.date, gps: m.gps ?? null })),
     ]
   }
 
-  /** Has this photo had its quick analysis (or, with `faces`, its face pass)? Same question for folder and phone photos. */
+  /** Has this photo been analysed (with `faces`: including its faces)? Same question for folder and phone photos. */
   private analysed(c: Job, faces: boolean): boolean {
     if (c.lib) return faces ? !!c.lib.a?.facesDone : !!c.lib.a
-    return faces ? this.facesDone.has(c.meta!.id) : detailed(c.meta!)
+    return detailed(c.meta!) && (!faces || this.facesDone.has(c.meta!.id))
   }
 
   /**
@@ -935,8 +952,8 @@ export class HostGame {
     const phones = new Map<string, MetaPhoto[]>()
     for (const j of jobs) if (j.meta) phones.set(j.meta.ownerId, [...(phones.get(j.meta.ownerId) ?? []), j.meta])
     const idle = new Map<string, () => void>()
-    this.onScanned = (owner) => {
-      onStep(owner)
+    this.onScanned = (owner, done) => {
+      if (done) onStep(owner)
       if (![...this.pendingScan.values()].some((m) => m.ownerId === owner)) idle.get(owner)?.()
     }
     const local = async () => {
@@ -944,7 +961,7 @@ export class HostGame {
         try {
           it.a = await cachedAnalysis(it.file, { faces, allowFileDate: allow })
         } catch {
-          /* unreadable photo: skip it */
+          this.failed.add(`lib-${this.library.indexOf(it)}`) // unreadable photo
         }
         onStep('library')
       }
@@ -977,21 +994,11 @@ export class HostGame {
     return h
   }
 
-  // ---- preparing the folder photos --------------------------------------------------------
-  /**
-   * Pick about SUBSET_FACTOR x deckSize photos spread over time and place, from phones and folder
-   * alike, and do the slow work (decoding, faces) for those only. Starting early (prepStop) uses
-   * whatever is finished.
-   */
-  private async analyseSubset(faces: boolean) {
+  // ---- finishing the analysis when Start is pressed early -------------------------------------
+  /** Analyse what the background had not finished. Starting early (prepStop) uses whatever is ready. */
+  private async analyseRest(faces: boolean) {
     const e = this.engine
-    const needGps = e.rules.needsGps
-    const pool = this.unplayed(
-      this.candidates().filter((c) => !needGps || c.gps),
-      e.settings.deckSize,
-    )
-    const picked = spreadSample(pool, e.settings.deckSize * SUBSET_FACTOR)
-    const todo = picked.filter((c) => !this.analysed(c, faces))
+    const todo = this.missing(faces)
     if (!todo.length) return
     const workers: PrepState['workers'] = {}
     for (const c of todo) (workers[c.meta?.ownerId ?? 'library'] ??= { done: 0, total: 0 }).total++
@@ -1000,7 +1007,7 @@ export class HostGame {
     e.preparing = true
     this.patch({ prep: { ...prep } })
     this.sync()
-    this.startSlides(new Set(picked.flatMap((x) => (x.lib ? [x.lib] : []))))
+    this.startSlides(new Set(this.warmList.flatMap((x) => (x.lib ? [x.lib] : []))))
     // spread-out order: any prefix of `todo` is already a good spread
     await this.analyse(todo, faces, stop, (owner) => {
       prep.done++
@@ -1025,7 +1032,13 @@ export class HostGame {
     const m = this.pendingScan.get(key)
     if (!m) return
     this.pendingScan.delete(key)
-    this.onScanned?.(m.ownerId)
+    this.onScanned?.(m.ownerId, true)
+  }
+
+  /** A phone went away: stop waiting for it (it is asked again when it is back). */
+  private release(ownerId: string) {
+    for (const [key, m] of this.pendingScan) if (m.ownerId === ownerId) this.pendingScan.delete(key)
+    this.onScanned?.(ownerId, false)
   }
 
   private endPrep() {
@@ -1071,6 +1084,7 @@ export class HostGame {
     this.stopWarm = false
     this.engine.reset()
     this.sync()
+    void this.warm()
   }
 
   // ---- starting ---------------------------------------------------------------------------
@@ -1094,32 +1108,30 @@ export class HostGame {
       this.warmCancel?.()
       await this.scan
       await this.warmRun
-      await this.analyseSubset(!!h)
+      await this.analyseRest(!!h)
       const roster = seated.map((p) => ({ id: p.id, embeddings: p.embeddings }))
       const thr = e.settings.faceThreshold
       const people = (faces: Float32Array[]) => (h ? matchPeople(faces, roster, similarity, thr) : [])
 
-      // map modes need a location: photos without GPS metadata cannot be played
-      const needGps = e.rules.needsGps
       const makers = new Map<string, () => Photo>()
       const cands: Candidate[] = []
       const totalFound = this.metas.length + this.library.length
       for (const m of this.metas) {
-        if (!e.player(m.ownerId) || (needGps && !m.gps) || !detailed(m)) continue
+        if (!e.player(m.ownerId) || !playable(e.rules, m) || !detailed(m)) continue
         const ppl = people(m.faces)
         cands.push({ id: m.id, date: m.date, gps: m.gps, hash: m.hash, sharp: m.sharp, w: m.w, h: m.h, people: ppl })
         makers.set(m.id, () => this.photoFromMeta(m, ppl))
       }
       this.library.forEach((it, i) => {
         const a = it.a
-        if (!a || a.date == null || (needGps && !a.gps)) return
+        if (!a || !playable(e.rules, a)) return
         const id = `lib-${i}`
         const ppl = people(a.faces)
         cands.push({ id, date: a.date, gps: a.gps, hash: a.hash, sharp: a.sharp, w: a.w, h: a.h, people: ppl })
         let full: Promise<Blob> | null = null
         makers.set(id, () => ({
           id,
-          date: a.date as number,
+          date: a.date,
           hasTime: a.hasTime,
           gps: a.gps ?? null,
           ownerId: null,
@@ -1135,8 +1147,9 @@ export class HostGame {
           thumb: () => resizeToJpeg(it.file, 320, 0.7),
         }))
       })
-      if (!cands.length && needGps && totalFound)
-        return this.fail(`None of the ${totalFound} photos has a location (GPS). Switch to timeline mode or use photos with location tags.`)
+      const need = e.rules.needs
+      if (!cands.length && totalFound && !this.candidates().some((c) => playable(e.rules, c)))
+        return this.fail(`None of the ${totalFound} photos has a ${need}, which this game mode needs. Switch the game mode or add other photos.`)
       if (!cands.length) return this.fail('No photos yet. Load a photo folder or let players share photos.')
       const count = e.settings.deckSize
       const chosen = selectPhotos(this.unplayed(cands, count), {
@@ -1150,10 +1163,15 @@ export class HostGame {
         'info',
         `Deck ready: ${deck.length} photos picked from ${cands.length} shared (${deck.filter((d) => d.ownerId).length} on phones, ${deck.filter((d) => !d.ownerId).length} from the folder)`,
       )
-      return this.begin(deck, seated.length, needGps ? ' with a location' : '', ' Photos without a date, tiny, blurry or duplicate ones are skipped.')
+      return this.begin(deck, seated.length, ` with a ${need}`, ' Tiny, blurry and duplicate photos are skipped.')
     } finally {
       this.endPrep()
       this.patch({ starting: false })
+      // the game did not start: carry on in the background
+      if (e.phase === 'lobby') {
+        this.stopWarm = false
+        void this.warm()
+      }
     }
   }
 
@@ -1171,7 +1189,7 @@ export class HostGame {
   /** Famous pictures instead of shared photos: spread over the years, none repeated from earlier rounds of this lobby. */
   private async startFamous(players: number): Promise<boolean> {
     const e = this.engine
-    if (e.rules.needsGps) return this.fail('Famous pictures have no location. Switch to the timeline game, or turn them off.')
+    if (e.rules.needs === 'location') return this.fail('Famous pictures have no location. Switch to the timeline game, or turn them off.')
     const rows = await loadFamous().catch((err) => {
       this.log('error', `Could not load the list of famous pictures (${err?.name ?? 'Error'}: ${err?.message ?? err})`)
       return []

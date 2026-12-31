@@ -55,7 +55,7 @@ export interface SavedMeta {
   id: string
   ownerId: string
   clientId: string
-  date: number
+  date: number | null
   hasTime: boolean
   gps: { lat: number; lon: number } | null
   hash: string

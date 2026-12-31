@@ -20,15 +20,19 @@
     <div class="grid">
       <div class="field wide">
         <label for="gm">Game mode</label>
-        <select id="gm" value={s.gameMode} onchange={(e) => game.setSettings({ gameMode: (e.target as HTMLSelectElement).value as GameMode })}>
+        <select
+          id="gm"
+          value={s.gameMode}
+          disabled={$ui.snap.phase !== 'lobby'}
+          onchange={(e) => game.setSettings({ gameMode: (e.target as HTMLSelectElement).value as GameMode })}
+        >
           <option value="timeline">Timeline: place the photo by date</option>
           <option value="map">Map: your cards sit on a map, pin the new one closer than all of them</option>
           <option value="versus">Map versus: everybody pins at once, closest wins</option>
         </select>
-        {#if s.gameMode !== 'timeline'}<small>
-            Map modes only use photos with GPS location data (EXIF). Photos without one are skipped. Phones then send each photo's location to this screen as
-            plain coordinates; it is shown on the map after every round.
-          </small>{/if}
+        {#if $ui.snap.phase !== 'lobby'}<small>Can only be changed before the game starts.</small>{:else if s.gameMode !== 'timeline'}<small>
+            Map modes only use photos with a location; the others are left out. The location is shown on the map after every round.
+          </small>{:else}<small>Only photos with a date are used; the others are left out.</small>{/if}
       </div>
       <div class="field wide">
         <label for="mode">Which photos does a player get?</label>
@@ -104,7 +108,12 @@
         /><small>Lower finds more faces but makes mistakes.</small>
       </div>
       <label class="field check wide">
-        <input type="checkbox" checked={s.famous} onchange={(e) => game.setSettings({ famous: (e.target as HTMLInputElement).checked })} />
+        <input
+          type="checkbox"
+          checked={s.famous}
+          disabled={$ui.snap.phase !== 'lobby'}
+          onchange={(e) => game.setSettings({ famous: (e.target as HTMLInputElement).checked })}
+        />
         <span>
           Play with famous pictures instead of our own photos<small>
             Thousands of well-known paintings and photographs from Wikimedia Commons, placed by year. Nobody has to share photos. Timeline game only; this

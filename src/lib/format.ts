@@ -1,7 +1,11 @@
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
+/** The year of a date, '' when there is none. */
+export const fmtYear = (ms: number | null) => (ms == null ? '' : String(new Date(ms).getFullYear()))
+
 /** A date that is exactly 1 January, midnight, is only known by its year (famous pictures): show just the year. */
-export function fmtDate(ms: number): string {
+export function fmtDate(ms: number | null): string {
+  if (ms == null) return 'No date'
   const d = new Date(ms)
   if (d.getMonth() === 0 && d.getDate() === 1 && d.getHours() + d.getMinutes() + d.getSeconds() === 0) return String(d.getFullYear())
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`

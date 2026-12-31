@@ -95,7 +95,8 @@ export async function readMeta(file: Blob): Promise<FileMeta> {
     })
     const d: Date | undefined = t?.DateTimeOriginal ?? t?.CreateDate
     const date = d instanceof Date && !isNaN(d.getTime()) && d.getFullYear() > 1990 ? d.getTime() : null
-    const ok = Number.isFinite(t?.latitude) && Number.isFinite(t?.longitude) && !(t.latitude === 0 && t.longitude === 0)
+    // broken or blanked-out values (some phones write 0/0 when they hide the location) count as no location
+    const ok = Math.abs(t?.latitude) <= 90 && Math.abs(t?.longitude) <= 180 && !(t.latitude === 0 && t.longitude === 0)
     return { date, gps: ok ? { lat: t.latitude, lon: t.longitude } : null }
   } catch {
     return { date: null, gps: null }

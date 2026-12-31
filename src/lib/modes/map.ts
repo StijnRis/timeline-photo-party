@@ -4,7 +4,7 @@ import type { ModeRules } from './types'
 /** Your cards sit on a map; a pin is right when it is closer to the truth than every card you already have. */
 export const mapMode: ModeRules = {
   id: 'map',
-  needsGps: true,
+  needs: 'location',
   simultaneous: false,
   startingCards: (s) => s.startingCards,
   resolve({ activeCards, activeId, photo, pin, challenges, guesses: pins }) {

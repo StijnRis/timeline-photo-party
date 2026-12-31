@@ -20,9 +20,9 @@ type Check = (x: Rec) => boolean
 const isMeta = (it: any) =>
   it &&
   isStr(it.id, 64) &&
-  isNum(it.date) &&
+  (it.date === null || isNum(it.date)) &&
   typeof it.hasTime === 'boolean' &&
-  (it.dateSource === 'exif' || it.dateSource === 'manual' || it.dateSource === 'file') &&
+  (it.dateSource === null || it.dateSource === 'exif' || it.dateSource === 'manual' || it.dateSource === 'file') &&
   isGps(it.gps) &&
   // details come all together or not at all (quick scan)
   (it.thumb === undefined ||

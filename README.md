@@ -33,7 +33,7 @@ Chosen in the lobby:
 | 📍 **Map** | Like the timeline, but your cards sit on a map. You pin where the new photo was taken; it is right when your pin is **closer to the real spot than every card you already have**. Others can challenge with their own pin and steal the card |
 | 📍 **Map versus** | Everybody plays at once: all players pin the map and the **closest pin** wins the card. No personal board, no tokens |
 
-Map modes only use photos with GPS location data in their EXIF. Phones leave out photos without a location when picking, and in a folder library they are skipped. Map tiles come from OpenStreetMap, so the map needs internet access.
+Each mode uses only the photos that have what it needs: a date for the timeline, a location (EXIF GPS) for the map modes. Phones share every photo either way, and the host screen shows how many have each. Map tiles come from OpenStreetMap, so the map needs internet access.
 
 ## How a game works
 
@@ -50,10 +50,10 @@ Settings (lobby, grouped into Rules / Photos / Room): which photos you get (**mi
 
 Everyone shares as many photos as they like, there is no cap. Only a small amount of data travels up front, the full photo is sent right when it is played.
 
-1. **On the phone**: each photo gets a quick scan: only the file header is read (EXIF date and location), nothing is decoded. The phone sends the host only that date and place. Sharpness, a perceptual hash, a tiny 256 px preview and faces are worked out later, only for the photos the host picks. Photos with no date get a manual month/year field.
-2. **On the presenter**: all metadata (from phones and the folder) goes into smart selection when the game starts: it drops undated, tiny, blurry and near-duplicate photos, spreads the deck over time (so one holiday doesn't dominate, and it doesn't matter who holds the photos), and makes sure every player's face appears. As soon as photos arrive the presenter has the folder and the phones analyse them in the background (a quick pass first, then faces once a selfie exists); Start stops that and finishes about 3x the deck size, spread over time and place, that are still missing. The deck size is a setting.
-3. **During the game**: when a photo is picked for a turn, the presenter asks the owner's phone for it. The phone resizes it to 2560 px / JPEG 0.92 (re-encoding strips EXIF and GPS) and sends it. In map modes the GPS coordinates travel as plain numbers in the metadata, so guesses can be checked; they are revealed on the big screen after each round. The turn timer starts only once the photo has arrived. Phones must stay open (the app keeps the screen awake and reconnects automatically).
-4. **Folder**: the presenter can also load a folder with tens of thousands of photos. Picking it only reads date and location from each file header (fast, nothing is decoded). When the game starts, about 3x the deck size is chosen so the photos are spread over time and place (a house and its neighbour are different places, everything beyond ~50 km counts as equally "somewhere else"). Only those are decoded and face-scanned, with progress and random folder photos on screen, and phones show the rules meanwhile. "Start now" uses whatever is ready. Results are cached in IndexedDB so a second run is quick.
+1. **On the phone**: each photo gets a quick scan: only the file header is read (EXIF date and location), nothing is decoded. Every photo is shared, with or without a date or location. Sharpness, a perceptual hash, a tiny 256 px preview and faces are worked out only for the photos the host asks for. Photos without a date can be given a month by hand. On Android the file chooser is used, because the gallery picker removes locations.
+2. **On the presenter**: while the lobby waits, about 3x the deck size is chosen from the photos the game mode can play, spread over time and place, and analysed on the phones or the host screen, so Start has nothing left to do (pressed early, it finishes the rest). Smart selection then drops tiny, blurry and near-duplicate photos, spreads the deck and makes sure every player's face appears. The deck size is a setting.
+3. **During the game**: when a photo is picked for a turn, the presenter asks the owner's phone for it. The phone resizes it to 2560 px / JPEG 0.92 (re-encoding strips EXIF) and sends it. The turn timer starts only once the photo has arrived. Phones must stay open (the app keeps the screen awake and reconnects automatically). Opening the settings during a game pauses it.
+4. **Folder**: the presenter can also load a folder with tens of thousands of photos. Picking it only reads date and location from each file header (fast, nothing is decoded). Its photos take part in the same selection and background analysis as the phones'. Results are cached in IndexedDB so a second run is quick.
 
 The lobby shows statistics: totals, photos per year, per contributor, and how often each player appears in the shared photos.
 
@@ -66,8 +66,8 @@ Photos from WhatsApp/Instagram usually lack a date: pick from the camera roll, e
 ## Privacy and abuse
 
 - Photos go phone → presenter over encrypted WebRTC data channels. Nothing is stored on a server.
-- Phones send the presenter a photo's date, size, sharpness, face embeddings (numbers, not pictures) and a tiny preview up front. The full photo is sent only when it is played, resized and re-encoded, which removes the original EXIF data and GPS from the file.
-- **Map modes need the location.** The photo's location is then sent to the presenter as plain coordinates, because the guesses must be checked, and it is shown on the big screen after each round. In timeline mode the location is never sent. If the host switches to a map mode later, phones send the locations of photos they already shared at that moment. The phone explains this in the *What leaves your phone?* box.
+- Phones send the presenter every photo's date and location up front. Size, sharpness, face embeddings (numbers, not pictures) and a tiny preview follow for photos that may be picked. The full photo is sent only when it is played, resized and re-encoded, which removes the original EXIF data from the file.
+- **Locations** are sent as plain coordinates. In map modes they are checked against the guesses and shown on the big screen after each round.
 - The signalling server (PeerJS cloud by default) only helps devices find each other and sees no photos. Map tiles come from OpenStreetMap.
 - Room codes are 10 random digits and letters and every room gets a random 4-digit password (shown on the host screen, can be changed). The host also sees every join request and can approve, decline or kick. Players can't join once the game has started (they can still spectate).
 

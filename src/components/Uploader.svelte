@@ -8,8 +8,14 @@
   const st = lib.state
   // svelte-ignore state_referenced_locally
   const ui = game.ui
-  const needGps = $derived($ui.snap?.settings.gameMode !== undefined && $ui.snap.settings.gameMode !== 'timeline')
-  $effect(() => lib.setNeedGps(needGps, game))
+  const ua = navigator.userAgent
+  const android = /Android/i.test(ua)
+  const ios = /iPhone|iPad|iPod/i.test(ua)
+  /**
+   * Android's gallery picker removes the location from photos. A type it does not handle makes the browser
+   * open the file chooser instead, which hands over the original files.
+   */
+  const accept = android ? 'image/*,application/octet-stream' : 'image/*'
 
   function pick(e: Event) {
     const files = Array.from((e.target as HTMLInputElement).files ?? [])
@@ -38,49 +44,28 @@
 </script>
 
 <div class="col">
-  <h2 style="margin:0">Add your own photos</h2>
-  <div class="panel" style="border-color:var(--accent)">
-    <b>The game is played with your photos.</b> Choose pictures from your own phone: the more you add, the better the game. Nobody else can add them for you.
-  </div>
-  <p class="muted" style="margin:0">
-    Pick as many as you like, from your <b>camera roll</b> (photos saved from WhatsApp or Instagram have no date). Your phone checks the date, sharpness
-    and faces and tells the host screen. The host then picks a varied set, and <b>only the photos that get played</b> are sent over, one at a time.
-  </p>
-  {#if needGps}
-    <p class="muted" style="margin:0">
-      This game uses a map: only photos with a <b>location</b> work. Turn on location tagging in your camera app; photos without one are left out.
-      <b>Their location is sent to the host screen</b> as coordinates, and shown on the map after each round.
-    </p>
-  {/if}
+  <h2 style="margin:0">Add your photos</h2>
+  <p style="margin:0">The game is played with <b>your</b> photos, and nobody can add them for you. Pick as many as you like: the more, the better.</p>
 
-  <details class="muted" style="font-size:.85rem">
-    <summary>What leaves your phone?</summary>
-    <ul style="margin:.4rem 0 0;padding-left:1.1rem">
-      <li>Everything goes straight to the host screen, nothing is uploaded to a server.</li>
-      <li>Sent up front: the photo's date, size, sharpness, face numbers (no face pictures) and a tiny preview.</li>
-      <li>Sent only when a photo is played: a resized copy. Re-encoding removes the original EXIF data and GPS from the file.</li>
-      <li>
-        {needGps
-          ? 'Map game: the location of each photo is also sent, as plain coordinates, because the guesses must be checked.'
-          : 'The location of your photos is not sent. It would only be sent if the host switches to a map game.'}
-      </li>
-    </ul>
-  </details>
-
-  <label class="btn primary" style="cursor:pointer">
+  <label class="btn primary big" style="cursor:pointer">
     <Icon name="image" />
     {$st.stored ? 'Add more photos' : 'Choose photos'}
-    <input type="file" multiple accept="image/*" style="display:none" onchange={pick} disabled={$st.analysing} />
+    <input type="file" multiple {accept} style="display:none" onchange={pick} disabled={$st.analysing} />
   </label>
-  <label class="btn ghost" style="cursor:pointer">
-    <Icon name="folder" /> Load a photo folder
-    <input type="file" multiple webkitdirectory style="display:none" onchange={pick} disabled={$st.analysing} />
-  </label>
+  <p class="muted" style="margin:0;font-size:.85rem">
+    {#if ios}
+      After selecting, tap <b>Add</b> or the ✓ at the top right. If your iPhone gets stuck on hundreds of photos, add them in a few smaller rounds.
+    {:else if android}
+      If you are asked how to pick, choose <b>Files</b> (then Images) and hold a photo to select several. The gallery app removes the location.
+    {:else}
+      Photos from your camera roll work best: copies saved from WhatsApp or Instagram have no date or location.
+    {/if}
+  </p>
 
   {#if $st.analysing || $st.done}
     <div class="bar"><i style="width:{$st.total ? ($st.done / $st.total) * 100 : 0}%"></i></div>
     <div class="muted center" style="font-size:.9rem">
-      {$st.analysing ? 'Analysing' : 'Analysed'}
+      {$st.analysing ? 'Reading' : 'Read'}
       {$st.done}/{$st.total}
       {eta}
       {#if $st.note}· {$st.note}{/if}
@@ -93,60 +78,71 @@
     {#if $st.analysing}<button class="ghost small" onclick={() => lib.cancel()}>Stop (keeps what’s done)</button>{/if}
   {/if}
 
-  {#if $st.stored || $st.undated.length}
+  {#if $st.stored}
     <div class="panel col" style="gap:.4rem">
-      <div class="row" style="justify-content:space-between"><span>Shared with the host</span><b>{$st.acked} / {$st.stored}</b></div>
+      <div class="row between"><span>Shared with the host</span><b>{$st.acked} / {$st.stored}</b></div>
+      <div class="row between"><span class="muted">With a date (timeline game)</span><span>{$st.dated}</span></div>
+      <div class="row between"><span class="muted">With a location (map games)</span><span>{$st.located}</span></div>
+      {#if !$ui.online}<div class="err">Offline: the rest is sent when the connection is back.</div>{/if}
+      {#if !$st.located}<div style="color:var(--accent);font-size:.85rem">
+          None of your photos has a location, so they cannot be played in a map game.
+          {android ? 'Pick them again through Files instead of the gallery, and' : 'To fix that,'} turn on location tags in your camera app.
+        </div>{/if}
       {#if $st.refused}<div class="tag">
           The host keeps at most {$st.limit.toLocaleString()} photos per player: {$st.refused.toLocaleString()} were not shared (host_limit)
         </div>{/if}
-      <div class="row" style="justify-content:space-between"><span class="muted">Analysed for the host</span><span>{$st.analysed}</span></div>
-      {#if $st.skipped}<div class="row" style="justify-content:space-between">
-          <span class="muted">Unreadable (skipped)</span><span>{$st.skipped}</span>
-        </div>{/if}
-      <div class="row" style="justify-content:space-between">
-        <span class="muted">Face recognition</span><span>{$st.faces == null ? 'starts when the game is built' : $st.faces ? 'on' : 'not available'}</span>
-      </div>
-      {#if $st.served}<div class="row" style="justify-content:space-between"><span class="muted">Sent during the game</span><span>{$st.served}</span></div>{/if}
+      {#if $st.analysed}<div class="row between"><span class="muted">Prepared for the game</span><span>{$st.analysed}</span></div>{/if}
+      {#if $st.skipped}<div class="row between"><span class="muted">Unreadable (skipped)</span><span>{$st.skipped}</span></div>{/if}
+      {#if $st.faces === false}<div class="row between"><span class="muted">Face recognition</span><span>not available</span></div>{/if}
+      {#if $st.served}<div class="row between"><span class="muted">Sent during the game</span><span>{$st.served}</span></div>{/if}
     </div>
   {/if}
 
   {#if $st.undated.length}
-    <div class="panel col">
-      <b>No date found in {$st.undated.length} photo{$st.undated.length === 1 ? '' : 's'}</b>
-      <span class="muted" style="font-size:.85rem">Enter roughly when they were taken (month and year) or leave them out.</span>
-      {#each undatedShown as it (it.id)}
-        <div class="row" style="flex-wrap:nowrap">
-          <img src={it.url} alt="" class="mini" />
-          <input
-            type="month"
-            min="1995-01"
-            max={new Date().toISOString().slice(0, 7)}
-            onchange={(e) => lib.setManual(it.id, (e.target as HTMLInputElement).value, game)}
-          />
-          <button class="ghost small" onclick={() => lib.skipUndated(it.id)} aria-label="Leave out"><Icon name="x" /></button>
-        </div>
-      {/each}
-      {#if $st.undated.length > 5}
-        <button class="ghost small" onclick={() => (showAllUndated = !showAllUndated)}>
-          {showAllUndated ? 'Show fewer' : `Show all ${$st.undated.length}`}
-        </button>
-      {/if}
-    </div>
+    <details class="panel">
+      <summary>{$st.undated.length} without a date: add one (optional)</summary>
+      <div class="col" style="margin-top:.6rem">
+        <span class="muted" style="font-size:.85rem">Only the timeline game needs a date. Enter roughly the month they were taken.</span>
+        {#each undatedShown as it (it.id)}
+          <div class="row" style="flex-wrap:nowrap">
+            <img src={it.url} alt="" class="mini" />
+            <input
+              type="month"
+              min="1995-01"
+              max={new Date().toISOString().slice(0, 7)}
+              onchange={(e) => lib.setManual(it.id, (e.target as HTMLInputElement).value, game)}
+            />
+          </div>
+        {/each}
+        {#if $st.undated.length > 5}
+          <button class="ghost small" onclick={() => (showAllUndated = !showAllUndated)}>
+            {showAllUndated ? 'Show fewer' : `Show all ${$st.undated.length}`}
+          </button>
+        {/if}
+      </div>
+    </details>
   {/if}
 
-  <div class="panel" style="border-color:var(--accent)">
-    <b>Keep this page open</b>
-    <div class="muted" style="font-size:.85rem">
-      The host asks your phone for a photo right when it is played. If the screen locks or you switch apps for long, the connection drops (it reconnects
-      automatically when you come back). {$ui.online ? '' : 'Offline right now.'}
-    </div>
-  </div>
-  <div class="muted" style="font-size:.78rem">
-    Photos are shrunk and stripped of metadata on your phone and go straight to the host screen. No server stores them.
-  </div>
+  <p style="margin:0;font-size:.9rem">
+    <b>Keep this page open.</b>
+    <span class="muted">Your phone hands over a photo right when it is played.</span>
+  </p>
+
+  <details class="muted" style="font-size:.85rem">
+    <summary>What leaves your phone?</summary>
+    <ul style="margin:.4rem 0 0;padding-left:1.1rem">
+      <li>Everything goes straight to the host screen, nothing is uploaded to a server.</li>
+      <li>Sent right away: each photo’s date and location (as plain coordinates).</li>
+      <li>Sent for photos that may be picked: size, sharpness, face numbers (no face pictures) and a tiny preview.</li>
+      <li>Sent only when a photo is played: a resized copy, without the original EXIF data.</li>
+    </ul>
+  </details>
 </div>
 
 <style>
+  .between {
+    justify-content: space-between;
+  }
   .mini {
     width: 56px;
     height: 56px;

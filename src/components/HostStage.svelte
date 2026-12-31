@@ -9,6 +9,7 @@
   import GeoMap from './LazyGeoMap.svelte'
   import SettingsForm from './SettingsForm.svelte'
   import { fmtKm } from '../lib/geo'
+  import { cardMarkers, PIN_COLOR, revealMarkers } from '../lib/markers'
   import { play, isMuted, setMuted } from '../lib/sound'
 
   let { game }: { game: HostGame } = $props()
@@ -25,36 +26,34 @@
   const hasTimeline = $derived(mode === 'timeline')
   const cardMap = $derived(mode === 'map')
   const versus = $derived(mode === 'versus')
-  const PALETTE = ['#f0a23b', '#5aa9e6', '#4cc38a', '#e5484d', '#b48ead', '#e0c75a', '#4fb8b0', '#c9c3b8']
-  const colorOf = (id: string) =>
-    PALETTE[
-      Math.max(
-        0,
-        seated.findIndex((p) => p.id === id),
-      ) % PALETTE.length
-    ]
-  /** map modes: the active player's cards (blue), pins and, on reveal, the real spot */
-  const mapMarkers = $derived.by(() => {
-    const out: { lat: number; lon: number; label: string; color: string; truth?: boolean }[] = []
-    const r = snap.reveal
-    if (cardMap && active) {
-      for (const c of active.cards)
-        if (c.gps && c.id !== r?.photoId) out.push({ lat: c.gps.lat, lon: c.gps.lon, label: String(new Date(c.date).getFullYear()), color: '#8a847a' })
-    }
-    if (snap.phase === 'reveal' && r?.map) {
-      r.map.guesses.forEach((g) => out.push({ lat: g.lat, lon: g.lon, color: colorOf(g.id), label: `${name(g.id)} · ${fmtKm(g.km)}` }))
-      out.push({ lat: r.map.lat, lon: r.map.lon, color: '#f0a23b', label: 'Here', truth: true })
-    } else if (cardMap && snap.turn?.pin) {
-      out.push({ lat: snap.turn.pin.lat, lon: snap.turn.pin.lon, color: '#f0a23b', label: `${active?.name ?? ''}’s pin` })
-    }
-    return out
-  })
+  /** map modes: the active player's cards, the pin and, on reveal, the real spot */
+  const revealMap = $derived(snap.phase === 'reveal' ? (snap.reveal?.map ?? null) : null)
+  const mapMarkers = $derived([
+    ...(cardMap && active ? cardMarkers(active.cards, snap.reveal?.photoId) : []),
+    ...(revealMap
+      ? revealMarkers(revealMap, snap.players)
+      : cardMap && snap.turn?.pin
+        ? [{ ...snap.turn.pin, color: PIN_COLOR, label: `${active?.name ?? ''}’s pin` }]
+        : []),
+  ])
   const joinUrl = $derived(joinLink(game.code, $ui.fp ?? undefined, $ui.snap.settings.password))
   let showQr = $state(false)
   let confirmEnd = $state(false)
   /** every player's mini timeline runs over the same dates: first to last photo uploaded */
   const span = $derived($ui.stats.minDate != null && $ui.stats.maxDate != null ? { min: $ui.stats.minDate, max: $ui.stats.maxDate } : null)
   let sidebar = $state<'settings' | 'log' | null>(null)
+  /** the game is paused while the settings are open, and carries on when they close */
+  let pausedForSidebar = false
+  function showSidebar(v: typeof sidebar) {
+    if (v && !eng.paused) {
+      eng.pause()
+      pausedForSidebar = eng.paused
+    } else if (!v && pausedForSidebar) {
+      eng.resume()
+      pausedForSidebar = false
+    }
+    sidebar = v
+  }
   let loadingSince = $state(0)
   let loadingFor = $state(0)
   const problems = $derived($ui.log.filter((l) => l.level !== 'info').length)
@@ -161,7 +160,7 @@
   {:else}
     <main>
       <section class="main col">
-        <div class="photo">
+        <div class="photo" class:split={revealMap}>
           <div class="ask">
             {#if snap.phase === 'lightning' || snap.phase === 'lightning-reveal'}
               <div class="center">
@@ -224,11 +223,14 @@
           {:else}
             <div class="status muted">Preparing…</div>
           {/if}
+          {#if revealMap}
+            <div class="bigmap"><GeoMap markers={mapMarkers} height="100%" /></div>
+          {/if}
           {#if snap.phase === 'reveal' && snap.reveal}
             {@const r = snap.reveal}
             <div class="reveal" class:ok={r.correct} class:steal={r.stolen}>
               <div class="date">{fmtDate(r.date)}</div>
-              {#if r.hasTime}<div class="muted">Taken at {fmtTime(r.date)}</div>{/if}
+              {#if r.hasTime && r.date != null}<div class="muted">Taken at {fmtTime(r.date)}</div>{/if}
               {#if !versus}
                 <div class="verdict">
                   {#if r.correct}Correct. {name(snap.turn?.activeId)} keeps it
@@ -281,11 +283,11 @@
           </div>
         {/if}
 
-        {#if (versus && snap.phase === 'reveal' && snap.reveal?.map) || (cardMap && snap.turn && snap.phase !== 'lightning' && snap.phase !== 'lightning-reveal')}
+        {#if cardMap && !revealMap && snap.turn && snap.phase !== 'lightning' && snap.phase !== 'lightning-reveal'}
           <div class="panel">
-            {#if cardMap}<div class="muted" style="margin-bottom:.3rem">
-                {active?.name}’s map: blue = their cards, the new pin has to be closer to the real spot than all of them
-              </div>{/if}
+            <div class="muted" style="margin-bottom:.3rem">
+              {active?.name}’s map: grey = their cards, the new pin has to be closer to the real spot than all of them
+            </div>
             <GeoMap markers={mapMarkers} height="30vh" />
           </div>
         {/if}
@@ -313,7 +315,7 @@
           <button class={snap.paused ? 'primary small' : 'ghost small'} onclick={() => game.togglePause()} title="Pause (P)" aria-label="Pause">
             <Icon name={snap.paused ? 'play' : 'pause'} />
           </button>
-          <button class="ghost small" onclick={() => (sidebar = sidebar ? null : 'settings')} title="Settings and log" aria-label="Settings and log">
+          <button class="ghost small" onclick={() => showSidebar(sidebar ? null : 'settings')} title="Settings and log" aria-label="Settings and log">
             <Icon name="sliders" />{#if problems}<Icon name="alert" /> {problems}{/if}
           </button>
           <button class="ghost small" onclick={() => (showQr = !showQr)} title="Join" aria-label="Join"><Icon name="smartphone" /></button>
@@ -367,15 +369,15 @@
   {#if sidebar}
     <aside class="side panel" aria-label="Settings and log">
       <div class="row" style="flex-wrap:nowrap">
-        <button class={sidebar === 'settings' ? 'primary small' : 'ghost small'} onclick={() => (sidebar = 'settings')}>
+        <button class={sidebar === 'settings' ? 'primary small' : 'ghost small'} onclick={() => showSidebar('settings')}>
           <Icon name="sliders" /> Settings
         </button>
-        <button class={sidebar === 'log' ? 'primary small' : 'ghost small'} onclick={() => (sidebar = 'log')}>
+        <button class={sidebar === 'log' ? 'primary small' : 'ghost small'} onclick={() => showSidebar('log')}>
           <Icon name="list" /> Log{#if problems}
             <Icon name="alert" /> {problems}{/if}
         </button>
         <span class="grow"></span>
-        <button class="ghost small" onclick={() => (sidebar = null)} aria-label="Close"><Icon name="x" /></button>
+        <button class="ghost small" onclick={() => showSidebar(null)} aria-label="Close"><Icon name="x" /></button>
       </div>
       {#if sidebar === 'settings'}
         <div class="row">
@@ -385,7 +387,7 @@
           <span class="tag">{mode === 'versus' ? 'map versus' : mode === 'map' ? 'map' : 'timeline'}</span>
           <span class="tag">first to {snap.settings.cardsToWin} cards</span>
         </div>
-        <div class="muted" style="font-size:.8rem">Changes apply right away. Some settings only affect the next turn or photo.</div>
+        <div class="muted" style="font-size:.8rem">The game is paused while this is open. Some settings only affect the next turn or photo.</div>
         <SettingsForm {game} />
       {:else}
         <div class="muted" style="font-size:.8rem">
@@ -435,6 +437,13 @@
     bottom: 0.8rem;
     z-index: 3;
     justify-content: flex-end;
+  }
+  /* readable on top of any photo or map */
+  .actions :global(button.ghost) {
+    background: var(--raised);
+  }
+  .photo.split .actions {
+    bottom: 1.8rem;
   }
   .tlpanel {
     display: flex;
@@ -501,6 +510,36 @@
     height: 100%;
     object-fit: contain;
     display: block;
+  }
+  /* map reveal: the photo and the result on the left, the map large beside it */
+  .bigmap {
+    position: absolute;
+    inset: 0 0 0 36%;
+  }
+  .photo.split img.mystery {
+    width: 36%;
+    object-position: top;
+  }
+  .photo.split .reveal {
+    right: 64%;
+  }
+  .photo.split .date {
+    font-size: clamp(1.6rem, 3vw, 2.6rem);
+  }
+  @media (max-width: 700px) {
+    .photo.split {
+      min-height: 80vh;
+    }
+    .bigmap {
+      inset: 50% 0 0 0;
+    }
+    .photo.split img.mystery {
+      width: 100%;
+      height: 50%;
+    }
+    .photo.split .reveal {
+      inset: auto 0 50% 0;
+    }
   }
   .stage :global(.tl) {
     scrollbar-width: none;

@@ -35,9 +35,9 @@ describe('hamming', () => {
 })
 
 describe('filterCandidates', () => {
-  it('drops undated, tiny and blurry photos', () => {
+  it('drops tiny and blurry photos', () => {
     const good = make(1)
-    const items = [good, make(2, { date: null }), make(3, { w: 100, h: 100 }), make(4, { sharp: 1 })]
+    const items = [good, make(3, { w: 100, h: 100 }), make(4, { sharp: 1 })]
     expect(filterCandidates(items, { count: 10 }).map((c) => c.id)).toEqual([good.id])
   })
   it('keeps the sharpest of near-duplicates', () => {

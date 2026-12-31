@@ -4,7 +4,7 @@ import type { ModeRules } from './types'
 /** Everybody pins at once; the closest pin wins the card. No personal board. */
 export const versusMode: ModeRules = {
   id: 'versus',
-  needsGps: true,
+  needs: 'location',
   simultaneous: true,
   startingCards: () => 0,
   resolve({ photo, guesses: pins }) {
