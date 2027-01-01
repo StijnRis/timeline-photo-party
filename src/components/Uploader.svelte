@@ -56,7 +56,8 @@
     {#if ios}
       After selecting, tap <b>Add</b> or the ✓ at the top right. If your iPhone gets stuck on hundreds of photos, add them in a few smaller rounds.
     {:else if android}
-      If you are asked how to pick, choose <b>Files</b> (then Images) and hold a photo to select several. The gallery app removes the location.
+      If you are asked how to pick, choose <b>Files</b>. Then open <b>☰</b>, tap your phone’s name and go to <b>DCIM → Camera</b>, and hold a photo to
+      select several. The gallery and the <b>Images</b> shortcut remove the location.
     {:else}
       Photos from your camera roll work best: copies saved from WhatsApp or Instagram have no date or location.
     {/if}
@@ -86,7 +87,7 @@
       {#if !$ui.online}<div class="err">Offline: the rest is sent when the connection is back.</div>{/if}
       {#if !$st.located}<div style="color:var(--accent);font-size:.85rem">
           None of your photos has a location, so they cannot be played in a map game.
-          {android ? 'Pick them again through Files instead of the gallery, and' : 'To fix that,'} turn on location tags in your camera app.
+          {android ? 'Pick them again from DCIM → Camera as described above, and' : 'To fix that,'} turn on location tags in your camera app.
         </div>{/if}
       {#if $st.refused}<div class="tag">
           The host keeps at most {$st.limit.toLocaleString()} photos per player: {$st.refused.toLocaleString()} were not shared (host_limit)
