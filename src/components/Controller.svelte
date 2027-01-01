@@ -4,6 +4,8 @@
   import { fmtDate } from '../lib/format'
   import Timeline from './Timeline.svelte'
   import Timer from './Timer.svelte'
+  import Confetti from './Confetti.svelte'
+  import { ordinal, ranking } from '../lib/ranking'
   import GeoMap from './LazyGeoMap.svelte'
   import { fmtKm } from '../lib/geo'
   import { cardMarkers, PIN_COLOR, revealMarkers } from '../lib/markers'
@@ -110,10 +112,21 @@
         {#if !isAudience}<div class="col" style="text-align:left">{@render guide()}</div>{/if}
       </div>
     {:else if snap.phase === 'finished'}
+      {@const ranks = ranking(snap.players)}
+      {@const mine = ranks.find((r) => r.player.id === meId)}
+      {@const won = snap.winnerIds.includes(meId)}
+      {#if won}<Confetti />{/if}
       <div class="panel center col">
-        <Icon name="trophy" size={40} />
-        <h2>{snap.winnerIds.map(nm).join(' & ')} {snap.winnerIds.length > 1 ? 'win' : 'wins'}</h2>
-        {#if snap.winnerIds.includes(meId)}<p>That’s you</p>{/if}
+        <div style="color:var(--accent)"><Icon name="trophy" size={56} /></div>
+        <h1 style="margin:0">{won ? 'You win!' : `${snap.winnerIds.map(nm).join(' & ') || 'Nobody'} ${snap.winnerIds.length > 1 ? 'win' : 'wins'}`}</h1>
+        {#if mine && !won}<p style="margin:0">You finished {ordinal(mine.rank)} of {ranks.length}.</p>{/if}
+        <ol class="standings">
+          {#each ranks as r (r.player.id)}
+            <li class:me={r.player.id === meId}>
+              <span>{r.rank}.</span><span class="grow">{r.player.name}</span><b>{r.player.cards.length} cards</b>
+            </li>
+          {/each}
+        </ol>
       </div>
     {:else if snap.phase === 'lightning'}
       <div class="panel center col">
@@ -197,6 +210,7 @@
             </div>
             <p class="muted" style="margin:0">When was it taken? Tap the gap on your timeline, then lock in.</p>
             <Timeline
+              places={snap.places}
               cards={me?.cards ?? []}
               interactive={!snap.paused && !snap.loading}
               vertical
@@ -225,6 +239,7 @@
             </div>
             <p class="muted" style="margin:0">Where do <i>you</i> think it goes? Your vote shows on the big screen.</p>
             <Timeline
+              places={snap.places}
               cards={active?.cards ?? []}
               interactive={!snap.paused && !snap.loading}
               vertical
@@ -272,6 +287,7 @@
               </button>
             {:else}
               <Timeline
+                places={snap.places}
                 cards={active?.cards ?? []}
                 interactive={!snap.paused}
                 vertical
@@ -308,6 +324,7 @@
           {:else}
             <Icon name={r.correct ? 'circleCheck' : r.stolen ? 'zap' : 'circleX'} size={40} />
             <h2>{fmtDate(r.date)}</h2>
+            {#if snap.places[r.photoId]}<p style="margin:0"><Icon name="pin" /> {snap.places[r.photoId]}</p>{/if}
             <p>
               {#if r.correct}{nm(snap.turn.activeId)} got it right
               {:else if r.stolen}{nm(r.awardedTo ?? '')} stole the card
@@ -380,6 +397,21 @@
 {/snippet}
 
 <style>
+  .standings {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    text-align: left;
+  }
+  .standings li {
+    display: flex;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+  }
+  .standings li.me {
+    background: var(--raised);
+  }
   .head {
     display: flex;
     justify-content: space-between;

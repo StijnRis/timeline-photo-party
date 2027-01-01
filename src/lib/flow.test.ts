@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { get } from 'svelte/store'
 
+vi.mock('./place', () => ({ placeName: async () => 'Utrecht, Netherlands' }))
 vi.mock('./faces', () => ({
   loadHuman: async () => null,
   similarity: () => 0,
@@ -278,6 +279,38 @@ describe('a whole round over the wire', () => {
     phones[0].send({ t: 'meta', items: [{ ...meta(30, 0), id: 'unscanned' }] })
     await flush()
     expect(get(host.ui).warm.done).toBe(get(host.ui).warm.total)
+    host.destroy()
+  })
+
+  it('names the town of cards, and of the photo in play only once it is revealed', async () => {
+    const phones = await twoPlayers()
+    for (const p of phones) p.game.onWant = (id) => p.send({ t: 'photo-data', id, data: new Uint8Array(500).buffer })
+    await host.startGame()
+    for (let i = 0; i < 3; i++) await flush()
+    const playing = host.engine.current!.id
+    expect(Object.values(snapOf(phones[0])!.places)).toContain('Utrecht, Netherlands')
+    expect(snapOf(phones[0])!.places[playing]).toBeUndefined()
+    host.engine.advance()
+    for (let i = 0; i < 3; i++) await flush()
+    expect(snapOf(phones[0])!.places[playing]).toBe('Utrecht, Netherlands')
+    host.destroy()
+  })
+
+  it('plays a next round with photos nobody has seen yet', async () => {
+    const phones = await twoPlayers()
+    for (const p of phones) p.game.onWant = (id) => p.send({ t: 'photo-data', id, data: new Uint8Array(500).buffer })
+    host.setSettings({ cardsToWin: 3 })
+    await host.startGame()
+    for (let i = 0; i < 3; i++) await flush()
+    const seen = new Set(host.engine.shown)
+    expect(seen.size).toBeGreaterThan(0)
+    // fewer unseen photos than the deck size, but enough for a game: none may come back
+    host.engine.endNow()
+    host.playAgain()
+    await host.startGame()
+    const again = [...host.engine.deck.map((p) => p.id), ...host.engine.players.flatMap((p) => p.cards.map((c) => c.id))]
+    expect(again.length).toBeGreaterThan(0)
+    expect(again.filter((id) => seen.has(id))).toEqual([])
     host.destroy()
   })
 

@@ -6,6 +6,7 @@
   let {
     cards,
     urls = {},
+    places = {},
     selected = null,
     marks = [],
     votes = [],
@@ -19,6 +20,8 @@
   }: {
     cards: CardPub[]
     urls?: Record<string, string>
+    /** town by card id */
+    places?: Record<string, string>
     selected?: number | null
     /** extra slot markers, e.g. challengers */
     marks?: { slot: number; label: string; color?: string }[]
@@ -125,6 +128,7 @@
         <div class="card" class:hl={highlight === c.id}>
           {#if urls[c.id]}<img src={urls[c.id]} alt="" />{/if}
           <div class="d">{fmtDate(c.date)}</div>
+          {#if places[c.id]}<div class="where">{places[c.id]}</div>{/if}
         </div>
       {/if}
     {/each}
@@ -286,6 +290,17 @@
   .card.hl {
     border-color: var(--green);
     box-shadow: 0 0 0 1px var(--green);
+  }
+  .where {
+    font-size: 0.8rem;
+    color: var(--text2);
+    padding: 0 8px 6px;
+    max-width: 22vw;
+    margin: 0 auto;
+  }
+  .vertical .where {
+    padding: 0 0 4px;
+    max-width: none;
   }
   .d {
     padding: 8px;

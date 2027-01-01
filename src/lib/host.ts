@@ -6,6 +6,7 @@ import { cachedAnalysis, dateOrFile, IMAGE_RE, readMeta, resizeToJpeg, type Anal
 import { loadHuman, similarity } from './faces'
 import { famousPhoto, loadFamous } from './famous'
 import { playable } from './modes'
+import { placeName } from './place'
 import { matchPeople, selectPhotos, spreadSample, type Candidate } from './selection'
 import { randomDigits, randomId, randomRoomCode } from './format'
 import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
@@ -32,6 +33,8 @@ export interface IndexState {
 export interface WarmState {
   done: number
   total: number
+  /** how many of them were seen in an earlier round, because there are too few new ones */
+  repeats: number
 }
 
 /** Progress of what the background analysis had not finished when Start was pressed. */
@@ -160,7 +163,8 @@ export class HostGame {
   private failed = new Set<string>()
   private warmList: Job[] = []
   private warmCancel: (() => void) | null = null
-  /** photos used in earlier rounds of this lobby: a new round prefers others */
+  private places: Record<string, string> = {}
+  /** photos seen in earlier rounds of this lobby: a new round shows others */
   private played = new Set<string>()
   private scan: Promise<void> = Promise.resolve()
   private prepStop: (() => void) | null = null
@@ -195,7 +199,7 @@ export class HostGame {
       currentUrl: null,
       reactions: [],
       index: { running: false, done: 0, total: 0, startedAt: 0, finished: false },
-      warm: { done: 0, total: 0 },
+      warm: { done: 0, total: 0, repeats: 0 },
       prep: null,
       uploads: {},
       slide: null,
@@ -346,7 +350,8 @@ export class HostGame {
   }
 
   private sync() {
-    const snap = this.engine.snapshot()
+    this.lookUpPlaces()
+    const snap = this.snapshot()
     const avatars: Record<string, string> = {}
     for (const p of this.engine.players) if (p.avatar) avatars[p.id] = p.avatar
     this.patch({ snap, at: performance.now(), avatars, playerPhotos: this.metas.length, uploads: this.uploadsUi() })
@@ -354,6 +359,29 @@ export class HostGame {
     this.net.broadcast({ t: 'snap', snap: publicSnapshot(snap) }, (c) => this.playerByConn.has(c.id))
     this.syncUrls()
     this.saveSoon()
+  }
+
+  private snapshot(): Snapshot {
+    return { ...this.engine.snapshot(), places: { ...this.places } }
+  }
+
+  /** Names for the towns of the cards and the revealed photo. A photo still being guessed is never named. */
+  private lookUpPlaces() {
+    const e = this.engine
+    const cur = e.current
+    const open = e.players.flatMap((p) => p.cards)
+    if (cur?.gps) {
+      if (e.phase === 'reveal') open.push({ ...cur })
+      else void placeName(cur.gps) // ask early, so it is there at the reveal
+    }
+    for (const { id, gps } of open) {
+      if (!gps) continue
+      void placeName(gps).then((name) => {
+        if (this.places[id] === name) return
+        this.places[id] = name
+        this.scheduleSync()
+      })
+    }
   }
 
   private shownId: string | null = null
@@ -605,7 +633,7 @@ export class HostGame {
       this.requestScan(this.scanFaces, existing.id)
       if (existing.pending) conn.send({ t: 'pending' })
       else conn.send({ t: 'welcome', playerId: existing.id, token: existing.token, role: existing.role, have: this.havePhotos(existing.id), started: e.locked })
-      conn.send({ t: 'snap', snap: publicSnapshot(e.snapshot()) })
+      conn.send({ t: 'snap', snap: publicSnapshot(this.snapshot()) })
       void this.warm()
       return
     }
@@ -900,7 +928,8 @@ export class HostGame {
   }
 
   private warmProgress(faces: boolean) {
-    this.patch({ warm: { total: this.warmList.length, done: this.warmList.filter((c) => this.analysed(c, faces)).length } })
+    const done = this.warmList.filter((c) => this.analysed(c, faces)).length
+    this.patch({ warm: { total: this.warmList.length, done, repeats: this.warmList.filter((c) => this.played.has(c.id)).length } })
   }
 
   /**
@@ -910,10 +939,7 @@ export class HostGame {
    */
   private wanted(): Job[] {
     const e = this.engine
-    const pool = this.unplayed(
-      this.candidates().filter((c) => playable(e.rules, c)),
-      e.settings.deckSize,
-    )
+    const pool = this.unplayed(this.candidates().filter((c) => playable(e.rules, c)))
     return spreadSample(pool, e.settings.deckSize * SUBSET_FACTOR, () => 0.5)
   }
 
@@ -1073,15 +1099,21 @@ export class HostGame {
     void next()
   }
 
-  /** Photos not used in an earlier round; all of them when too few are left for a full deck. */
-  private unplayed<T extends { id: string }>(items: T[], need: number): T[] {
+  /** Photos nobody has seen yet; seen ones only as far as a game would otherwise run short. */
+  private unplayed<T extends { id: string; date: number | null; gps?: LatLon | null }>(items: T[]): T[] {
+    const s = this.engine.settings
+    const players = this.engine.players.filter((p) => p.role === 'player').length
     const fresh = items.filter((x) => !this.played.has(x.id))
-    return fresh.length >= need ? fresh : items
+    const short = Math.min(s.deckSize, 2 * Math.max(1, players) * s.cardsToWin) - fresh.length
+    if (short <= 0) return fresh
+    const seen = items.filter((x) => this.played.has(x.id))
+    return [...fresh, ...spreadSample(seen, short, () => 0.5)]
   }
 
   /** Back to the lobby with the same players; the next Start picks other photos. */
   playAgain() {
     this.stopWarm = false
+    for (const id of [...this.engine.shown, ...this.engine.history.keys()]) this.played.add(id)
     this.engine.reset()
     this.sync()
     void this.warm()
@@ -1152,13 +1184,12 @@ export class HostGame {
         return this.fail(`None of the ${totalFound} photos has a ${need}, which this game mode needs. Switch the game mode or add other photos.`)
       if (!cands.length) return this.fail('No photos yet. Load a photo folder or let players share photos.')
       const count = e.settings.deckSize
-      const chosen = selectPhotos(this.unplayed(cands, count), {
+      const chosen = selectPhotos(this.unplayed(cands), {
         count,
         people: seated.map((p) => p.id),
         minPixels: 100_000,
       })
       const deck = chosen.map((c) => makers.get(c.id)!())
-      for (const c of chosen) this.played.add(c.id)
       this.log(
         'info',
         `Deck ready: ${deck.length} photos picked from ${cands.length} shared (${deck.filter((d) => d.ownerId).length} on phones, ${deck.filter((d) => !d.ownerId).length} from the folder)`,
@@ -1194,9 +1225,8 @@ export class HostGame {
       this.log('error', `Could not load the list of famous pictures (${err?.name ?? 'Error'}: ${err?.message ?? err})`)
       return []
     })
-    const pictures = this.unplayed(rows.map(famousPhoto), e.settings.deckSize)
+    const pictures = this.unplayed(rows.map(famousPhoto))
     const deck = spreadSample(pictures, e.settings.deckSize)
-    for (const d of deck) this.played.add(d.id)
     this.log('info', `Deck ready: ${deck.length} famous pictures picked from ${rows.length}`)
     return this.begin(deck, players, '', '')
   }

@@ -5,6 +5,7 @@
   import { fmtDate, fmtTime } from '../lib/format'
   import Timeline from './Timeline.svelte'
   import Timer from './Timer.svelte'
+  import Finale from './Finale.svelte'
   import Qr from './Qr.svelte'
   import GeoMap from './LazyGeoMap.svelte'
   import SettingsForm from './SettingsForm.svelte'
@@ -105,7 +106,6 @@
   )
   // while the active player is still choosing, show the pin (only once locked or on reveal)
   const pin = $derived(snap.phase === 'turn' ? (snap.turn?.slot ?? null) : null)
-  const ranking = $derived(seated.slice().sort((a, b) => b.cards.length - a.cards.length || b.tokens - a.tokens))
 
   function key(e: KeyboardEvent) {
     if ((e.key === 'p' || e.key === 'P') && snap.phase !== 'finished' && !(e.target instanceof HTMLInputElement)) return game.togglePause()
@@ -144,19 +144,7 @@
   {/if}
 
   {#if snap.phase === 'finished'}
-    <div class="panel center col" style="margin:auto;max-width:720px;width:100%">
-      <Icon name="trophy" size={48} />
-      <h1>{snap.winnerIds.map(name).join(' & ') || 'Nobody'} {snap.winnerIds.length > 1 ? 'win' : 'wins'}</h1>
-      {#each ranking as p, i}
-        <div class="row" style="justify-content:space-between;font-size:1.3rem">
-          <span>{i + 1}. {p.name}</span><b>{p.cards.length} cards</b>
-        </div>
-      {/each}
-      <div class="row" style="justify-content:center">
-        <button class="primary" onclick={() => game.playAgain()}>Play again with new photos</button>
-        <button class="ghost" onclick={newGame}>New game</button>
-      </div>
-    </div>
+    <Finale {game} onnew={newGame} />
   {:else}
     <main>
       <section class="main col">
@@ -230,6 +218,10 @@
             {@const r = snap.reveal}
             <div class="reveal" class:ok={r.correct} class:steal={r.stolen}>
               <div class="date">{fmtDate(r.date)}</div>
+              {#if snap.places[r.photoId]}<div class="place" title="Place names © OpenStreetMap">
+                  <Icon name="pin" size={22} />
+                  {snap.places[r.photoId]}
+                </div>{/if}
               {#if r.hasTime && r.date != null}<div class="muted">Taken at {fmtTime(r.date)}</div>{/if}
               {#if !versus}
                 <div class="verdict">
@@ -299,6 +291,7 @@
               big
               cards={active.cards}
               urls={$ui.urls}
+              places={snap.places}
               selected={pin}
               {marks}
               votes={snap.phase === 'turn' ? snap.turn.votes : []}
@@ -627,6 +620,9 @@
     font-size: clamp(2rem, 5vw, 3.4rem);
     font-weight: 500;
     color: var(--accent);
+  }
+  .place {
+    font-size: 1.5rem;
   }
   .verdict {
     font-size: 1.4rem;

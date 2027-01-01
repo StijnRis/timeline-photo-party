@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('./place', () => ({ placeName: async () => 'Utrecht, Netherlands' }))
 vi.mock('./faces', () => ({
   loadHuman: async () => null,
   similarity: () => 0,

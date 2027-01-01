@@ -162,6 +162,8 @@ export interface Snapshot {
   lightning: null | { timerMs: number | null; contenders: string[]; guessed: string[]; reveal: LightningReveal | null }
   winnerIds: string[]
   notice: string | null
+  /** town by photo id, for the cards on the table and the revealed photo (filled in by the host) */
+  places: Record<string, string>
 }
 
 // ---- wire protocol -------------------------------------------------------

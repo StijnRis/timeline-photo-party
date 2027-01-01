@@ -67,6 +67,7 @@ Photos from WhatsApp/Instagram usually lack a date: pick from the camera roll, e
 
 - Photos go phone → presenter over encrypted WebRTC data channels. Nothing is stored on a server.
 - Phones send the presenter every photo's date and location up front. Size, sharpness, face embeddings (numbers, not pictures) and a tiny preview follow for photos that may be picked. The full photo is sent only when it is played, resized and re-encoded, which removes the original EXIF data from the file.
+- **Town names** at the reveal come from OpenStreetMap's free Nominatim service: the host screen sends it the coordinates of the photos on the table, never a photo.
 - **Locations** are sent as plain coordinates. In map modes they are checked against the guesses and shown on the big screen after each round.
 - The signalling server (PeerJS cloud by default) only helps devices find each other and sees no photos. Map tiles come from OpenStreetMap.
 - Room codes are 10 random digits and letters and every room gets a random 4-digit password (shown on the host screen, can be changed). The host also sees every join request and can approve, decline or kick. Players can't join once the game has started (they can still spectate).

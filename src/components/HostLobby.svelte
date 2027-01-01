@@ -294,6 +294,11 @@
       {/if}
     </div>
   {/if}
+  {#if warm.repeats && !$ui.snap.settings.famous}
+    <div class="center" style="font-size:.85rem;color:var(--accent)">
+      Too few unseen photos left, so {warm.repeats} from an earlier round can come up again. Add more photos to avoid that.
+    </div>
+  {/if}
   <!-- hovering (or tapping) the wrapper shows why: disabled buttons do not fire pointer events themselves -->
   <div class="startwrap col">
     <button class="primary big" disabled={!!startBlocked} onclick={() => game.startGame()}>

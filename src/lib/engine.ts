@@ -57,6 +57,8 @@ export class Engine {
   preparing = false
   /** cards shown on the big screen: id -> photo (kept for thumbnails) */
   history = new Map<string, Photo>()
+  /** every photo the players have seen this game, so a next round can show others */
+  shown = new Set<string>()
 
   private lightningContenders: string[] = []
   private lightningGuesses = new Map<string, number>()
@@ -183,6 +185,7 @@ export class Engine {
         if (!photo) break
         p.cards.push({ id: photo.id, date: photo.date, hasTime: photo.hasTime, gps: photo.gps ?? null })
         this.history.set(photo.id, photo)
+        this.shown.add(photo.id)
       }
       p.cards = sortCards(p.cards)
     }
@@ -297,6 +300,7 @@ export class Engine {
       () => {
         if (token !== this.loadToken) return
         this.photoReady = true
+        this.shown.add(photo.id)
         this.armTimer(this.settings.turnSeconds * 1000, () => (this.versus ? this.resolve() : this.lock(a.id, true)))
         this.changed()
       },
@@ -533,6 +537,7 @@ export class Engine {
     this.deck = []
     this.current = null
     this.history.clear()
+    this.shown.clear()
     this.winnerIds = []
     this.reveal = null
     this.notice = null
@@ -564,6 +569,7 @@ export class Engine {
       () => {
         if (token !== this.loadToken) return
         this.photoReady = true
+        this.shown.add(photo.id)
         this.armTimer(10_000, () => this.resolveLightning())
         this.changed()
       },
@@ -795,6 +801,7 @@ export class Engine {
           : null,
       winnerIds: this.winnerIds,
       notice: this.notice,
+      places: {},
     }
   }
 }

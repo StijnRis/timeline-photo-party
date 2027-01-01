@@ -133,6 +133,7 @@
     <ul style="margin:.4rem 0 0;padding-left:1.1rem">
       <li>Everything goes straight to the host screen, nothing is uploaded to a server.</li>
       <li>Sent right away: each photo’s date and location (as plain coordinates).</li>
+      <li>To name the town of a photo in the game, the host screen asks OpenStreetMap with those coordinates (never the photo).</li>
       <li>Sent for photos that may be picked: size, sharpness, face numbers (no face pictures) and a tiny preview.</li>
       <li>Sent only when a photo is played: a resized copy, without the original EXIF data.</li>
     </ul>
