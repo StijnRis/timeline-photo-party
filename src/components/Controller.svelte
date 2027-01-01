@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import type { ClientGame } from '../lib/client'
-  import { fmtDate } from '../lib/format'
+  import { fmtDate, plural } from '../lib/format'
   import Timeline from './Timeline.svelte'
   import Timer from './Timer.svelte'
   import Confetti from './Confetti.svelte'
@@ -40,7 +40,9 @@
   let myChallenge = $state<number | null>(null)
   let lastKey = ''
   let year = $state(new Date().getFullYear() - 3)
-  let guessed = $state(false)
+  let sent = $state(false)
+  /** the host's word also counts: it survives a reload of this phone */
+  const guessed = $derived(sent || !!snap?.lightning?.guessed.includes(meId))
   let cool = $state(false)
 
   // reset local picks when a new turn / phase starts
@@ -51,7 +53,7 @@
       mySlot = null
       myVote = null
       myChallenge = null
-      guessed = false
+      sent = false
       myPin = null
     }
   })
@@ -123,7 +125,7 @@
         <ol class="standings">
           {#each ranks as r (r.player.id)}
             <li class:me={r.player.id === meId}>
-              <span>{r.rank}.</span><span class="grow">{r.player.name}</span><b>{r.player.cards.length} cards</b>
+              <span>{r.rank}.</span><span class="grow">{r.player.name}</span><b>{plural(r.player.cards.length, 'card')}</b>
             </li>
           {/each}
         </ol>
@@ -141,10 +143,10 @@
           </div>
           <button
             class="primary big sticky"
-            disabled={guessed}
+            disabled={guessed || !Number.isInteger(year)}
             onclick={() => {
               game.send({ t: 'guess', year })
-              guessed = true
+              sent = true
               buzz()
             }}
           >
@@ -165,7 +167,7 @@
           <div class="panel col">
             <div class="head">
               <h2 style="margin:0">Where was this taken?</h2>
-              <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
+              <Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
             </div>
             {#if canVersus}{@render mapPanel()}{:else}<p class="muted">Only players can pin the map. Watch the screen.</p>{/if}
           </div>
@@ -173,7 +175,7 @@
           <div class="panel col">
             <div class="head">
               <h2 style="margin:0">{iAmActive ? 'Your turn: where was this taken?' : `${active?.name} is pinning…`}</h2>
-              <Timer ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
+              <Timer paused={snap.paused} ms={snap.turn.timerMs} at={$ui.at} total={snap.settings.turnSeconds * 1000} />
             </div>
             <p class="muted" style="margin:0">
               {iAmActive

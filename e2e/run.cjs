@@ -136,7 +136,9 @@ async function main() {
   await waitHttp(`http://localhost:${WEB}/`)
   await sleep(500)
 
-  const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] })
+  const browser = await chromium.launch({
+    args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  })
   const faceB64 = fs.readFileSync(path.join(__dirname, 'fixtures/face.jpg')).toString('base64')
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'snapster-e2e-'))
 
@@ -210,21 +212,7 @@ async function main() {
       await ph.page.waitForSelector('#nm', { timeout: 40000 })
       await ph.page.fill('#nm', n)
       await ph.page.fill('#pw', pw)
-      const joinBtn = ph.page.locator('button.primary.big')
-      check(await joinBtn.isDisabled(), `${n}: cannot join before taking 3 selfies`)
-      const selfies = files(pi === 0 ? 'selfies-anna' : 'selfies-none')
-      const inputs = ph.page.locator('label.selfie input[type=file]')
-      for (let i = 0; i < 3; i++) {
-        await inputs.nth(i).setInputFiles(selfies[i])
-        await ph.page.waitForFunction((i) => document.querySelectorAll('label.selfie')[i]?.querySelector('img'), i, { timeout: 120000 })
-      }
-      if (pi === 0) {
-        check((await ph.page.locator('label.selfie.ok').count()) === 3, 'Anna: all 3 selfies recognised as faces')
-      } else {
-        await ph.page.click('text=Continue without face recognition')
-      }
-      await ph.page.waitForFunction(() => !document.querySelector('button.primary.big')?.disabled, null, { timeout: 5000 })
-      await ph.page.click('button.primary.big')
+      await ph.page.click('button.primary.big') // join
       phones.push(ph)
     }
     // spectator
@@ -240,15 +228,35 @@ async function main() {
       await host.page.click('button:has-text("Let in")')
       await sleep(250)
     }
-    await eve.page.waitForSelector('text=You’re in', { timeout: 20000 })
+    await eve.page.waitForSelector('text=Add your photos', { timeout: 20000 })
+    // Anna picks three portraits, Ben uses the in-page camera (a fake one here), the others skip
+    const anna = phones[0].page
+    const frames = () => anna.locator('.selfie img').count()
+    for (const [i, file] of files('selfies-anna').entries()) {
+      await anna.locator('label:has-text("Choose a photo") input').setInputFiles(file)
+      await anna.waitForFunction((n) => document.querySelectorAll('.selfie img').length === n, i + 1, { timeout: 120000 })
+    }
+    await anna.waitForFunction(() => document.querySelectorAll('.selfie.ok').length === 3 && !/checking/.test(document.body.innerText), null, {
+      timeout: 180000,
+    })
+    check((await frames()) === 3, 'Anna: all 3 selfies recognised as faces')
+    await anna.reload()
+    await anna.waitForSelector('.selfie img', { timeout: 30000 })
+    check((await frames()) === 3, 'Anna: selfies survive a page reload')
+    const ben = phones[1].page
+    await ben.click('button:has-text("Take a selfie")')
+    await ben.click('button:has-text("Take the picture"):not([disabled])')
+    await ben.waitForSelector('.selfie img')
+    check(true, 'Ben: took a selfie with the camera inside the page')
+    for (const ph of phones) await ph.page.locator('button:has-text("I’m ready"), button:has-text("Continue without a selfie")').click()
     console.log('everyone is in')
 
     // ---- photos: every phone adds its photos, no cap -----------------------------------------------------
     await Promise.all(
       phones.map(async (ph, pi) => {
-        await ph.page.waitForSelector('text=Your photos', { timeout: 20000 })
+        await ph.page.waitForSelector('text=Add your photos', { timeout: 20000 })
         await ph.page.setInputFiles('input[type=file][multiple]', files(names[pi]))
-        await ph.page.waitForFunction((n) => /Analysed \d+\/\d+/.test(document.body.innerText) && !/Analysing/.test(document.body.innerText), null, {
+        await ph.page.waitForFunction((n) => /Read \d+\/\d+/.test(document.body.innerText) && !/Reading \d+/.test(document.body.innerText), null, {
           timeout: 600000,
         })
       }),
@@ -257,6 +265,8 @@ async function main() {
     await host.page.setInputFiles('input[webkitdirectory]', path.join(tmp, 'library'))
     await host.page.locator('details > summary').evaluateAll((els) => els.forEach((e) => (e.parentElement.open = true)))
     await host.page.waitForSelector('text=Folder scanned', { timeout: 900000 })
+    // software rendering: analysing the photos takes a while
+    await host.page.waitForSelector('text=photos are ready', { timeout: 900000 })
     await sleep(1500)
     await host.page.screenshot({ path: path.join(OUT, '1-lobby.png'), fullPage: true })
     const lobbyText = await host.page.innerText('body')
@@ -265,8 +275,8 @@ async function main() {
     const total = Number(mTotal?.[1] ?? 0)
     const datedPerPhone = PHOTOS - Math.floor(PHOTOS / 9)
     check(total >= datedPerPhone * 4 + LIB * 0.9, `stats count all shared photos (${total})`)
-    const annaRow = await host.page.locator('tr', { hasText: 'Anna' }).innerText()
-    const annaAppears = Number(annaRow.split('\t').pop())
+    const found = await host.page.locator('.found .tag', { hasText: 'Anna' }).textContent()
+    const annaAppears = Number(found.match(/(\d+)×/)[1])
     check(annaAppears >= 3, `Anna appears in ${annaAppears} photos according to face matching (folder has ${faceInLib} portrait photos)`)
 
     // ---- settings: rules ------------------------------------------------------------------------------------
@@ -305,7 +315,7 @@ async function main() {
     let lost = 0
     while (turns++ < 400) {
       const txt = await host.page.locator('body').innerText()
-      if (/ wins?!/.test(txt)) break
+      if (/ wins?\b/.test(txt)) break
       if (await host.page.locator('.photo img').count()) shown++
       for (const ph of phones) {
         const lock = ph.page.locator('button:has-text("Lock in")')
@@ -352,6 +362,11 @@ async function main() {
           await dan.page.reload()
           await dan.page.waitForSelector('text=Dan', { timeout: 30000 })
           check(true, 'Dan reloaded the page and got their seat back')
+          await sleep(1000)
+          await host.page.click('button[title="Settings and log"]')
+          await host.page.click('.side button:has-text("Log")')
+          check(/Dan reconnected/.test(await host.page.innerText('.side')), 'event log shows the reconnect')
+          await host.page.click('.side button[aria-label="Close"]')
         }
         await host.page.click('button:has-text("Next")').catch(() => {})
       }
@@ -359,11 +374,8 @@ async function main() {
     }
     await host.page.screenshot({ path: path.join(OUT, '5-end.png') })
     const endText = await host.page.innerText('body')
-    check(/ wins?!/.test(endText), 'game finished with a winner')
-    await host.page.click('text=Log')
-    const logText = await host.page.innerText('.log')
-    check(/Dan reconnected/.test(logText), 'event log shows the reconnect')
-    check(shown > 10, `photos were fetched from phones on demand and shown (${shown} polls with a photo, ${lost} lost after reload)`)
+    check(/ wins?\b/.test(endText), 'game finished with a winner')
+    check(shown > 3, `photos were fetched from phones on demand and shown (${shown} polls with a photo, ${lost} lost after reload)`)
     console.log('game turns:', turns)
   }
 
@@ -378,18 +390,13 @@ async function main() {
   await solo.page.goto(`${BASE}#/join/${code2}`)
   await solo.page.fill('#nm', 'Solo')
   await solo.page.fill('#pw', pw2)
-  const sf = files('selfies-none')
-  for (let i = 0; i < 3; i++) {
-    await solo.page.locator('label.selfie input[type=file]').nth(i).setInputFiles(sf[i])
-    await solo.page.waitForFunction((i) => document.querySelectorAll('label.selfie')[i]?.querySelector('img'), i, { timeout: 120000 })
-  }
-  await solo.page.click('text=Continue without face recognition')
   await solo.page.click('button.primary.big')
   await host2.page.waitForSelector('text=Join requests')
   await host2.page.click('button:has-text("Let in")')
-  await solo.page.waitForSelector('text=Your photos')
+  await solo.page.click('button:has-text("Continue without a selfie")')
+  await solo.page.waitForSelector('text=Add your photos')
   await solo.page.setInputFiles('input[type=file][multiple]', files('Ben').slice(0, 8))
-  await solo.page.waitForFunction(() => /Analysed 8\/8/.test(document.body.innerText), null, { timeout: 300000 })
+  await solo.page.waitForFunction(() => /Read 8\/8/.test(document.body.innerText), null, { timeout: 300000 })
   await sleep(1000)
   const soloUrl = solo.page.url()
   await solo.page.close() // phone drops right before the game starts

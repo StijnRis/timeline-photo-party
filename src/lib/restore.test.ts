@@ -5,7 +5,6 @@ vi.mock('./faces', () => ({
   loadHuman: async () => null,
   similarity: () => 0,
   detectFaces: async () => [],
-  averageEmbedding: () => null,
   facesAvailable: () => false,
 }))
 

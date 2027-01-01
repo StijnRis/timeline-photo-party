@@ -8,7 +8,7 @@ import { famousPhoto, loadFamous } from './famous'
 import { playable } from './modes'
 import { placeName } from './place'
 import { matchPeople, selectPhotos, spreadSample, type Candidate } from './selection'
-import { randomDigits, randomId, randomRoomCode } from './format'
+import { plural, randomDigits, randomId, randomRoomCode } from './format'
 import { isValidClientMsg, publicSnapshot, safeEqual } from './validate'
 import { computeStats, type PhotoStats } from './stats'
 import { clearSession, deleteMetas, loadMetas, loadThumb, saveMetas, saveSession, saveThumb, type SavedMeta, type SavedSession } from './persist'
@@ -265,7 +265,7 @@ export class HostGame {
       const owner = game.engine.player(m.ownerId)
       if (owner) owner.photosReady = game.metas.filter((x) => x.ownerId === m.ownerId).length
     }
-    if (lost) game.log('warn', `${lost} photo${lost === 1 ? '' : 's'} from the folder could not be restored. Load the folder again to add them back`)
+    if (lost) game.log('warn', `${plural(lost, 'photo')} from the folder could not be restored. Load the folder again to add them back`)
     game.log('info', `Game restored: ${game.engine.players.length} people, ${game.metas.length} photos. Phones will rejoin by themselves`)
     game.sync()
     return game

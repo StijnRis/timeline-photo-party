@@ -1,6 +1,6 @@
 # End-to-end test
 
-Drives real browsers: one host screen, four phones and a spectator, through a whole game (join, 3 selfies, photo
+Drives real browsers: one host screen, four phones and a spectator, through a whole game (join, selfies from files and from a fake camera, photo
 analysis on the phones, folder indexing on the host, smart selection, fetching full photos from phones on demand,
 pause/resume, challenges, a phone reloading mid-game, and the "solo player offline at start" regression).
 

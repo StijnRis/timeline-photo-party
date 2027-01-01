@@ -4,7 +4,7 @@ type HumanLike = any
 let humanPromise: Promise<HumanLike | null> | null = null
 let human: HumanLike | null = null
 
-/** Lazily loads the face models. Resolves to null when they cannot run (no WebGL etc.). */
+/** Lazily loads the face models. Resolves to null when they cannot run (no WebGL etc.); a later call tries again. */
 export function loadHuman(onStatus?: (s: string) => void): Promise<HumanLike | null> {
   humanPromise ??= (async () => {
     try {
@@ -52,7 +52,10 @@ export function loadHuman(onStatus?: (s: string) => void): Promise<HumanLike | n
       console.warn('face model unavailable', e)
       return null
     }
-  })()
+  })().then((h) => {
+    if (!h) humanPromise = null // often just a bad connection while downloading
+    return h
+  })
   return humanPromise
 }
 
@@ -79,11 +82,4 @@ export async function detectFaces(source: HTMLCanvasElement, minSize = 36): Prom
 export function similarity(a: Float32Array, b: Float32Array): number {
   if (human) return human.match.similarity(Array.from(a), Array.from(b))
   return Math.max(0, cosineSimilarity(a, b))
-}
-
-export function averageEmbedding(list: Float32Array[]): Float32Array | null {
-  if (!list.length) return null
-  const out = new Float32Array(list[0].length)
-  for (const e of list) for (let i = 0; i < out.length; i++) out[i] += e[i] / list.length
-  return out
 }

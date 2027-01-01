@@ -26,11 +26,11 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement {
   return c
 }
 
-function drawScaled(bitmap: ImageBitmap, w: number, h: number): HTMLCanvasElement {
+export function drawScaled(source: CanvasImageSource, w: number, h: number): HTMLCanvasElement {
   const c = makeCanvas(w, h)
   const ctx = c.getContext('2d', { willReadFrequently: true })!
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(bitmap, 0, 0, w, h)
+  ctx.drawImage(source, 0, 0, w, h)
   return c
 }
 
@@ -119,16 +119,6 @@ async function facesIn(bitmap: ImageBitmap): Promise<Float32Array[]> {
   return detectFaces(drawScaled(bitmap, Math.round(bitmap.width * s), Math.round(bitmap.height * s)))
 }
 
-/** Face embeddings of one photo: the slow part, so only done for photos that were picked. */
-export async function facesOf(file: Blob): Promise<Float32Array[]> {
-  const bitmap = await decode(file as File, 960)
-  try {
-    return await facesIn(bitmap)
-  } finally {
-    bitmap.close()
-  }
-}
-
 /** The photo's date: EXIF, else (when allowed) the file's modified time. The single place that decides this. */
 export function dateOrFile(exifDate: number | null, file: File, allowFileDate: boolean): number | null {
   return exifDate ?? (allowFileDate && file.lastModified ? file.lastModified : null)
@@ -167,32 +157,15 @@ export async function analyzeFile(file: File, o: AnalyzeOptions): Promise<Analys
 
 /** Resize + recompress. Re-encoding through a canvas also strips EXIF/GPS metadata. */
 export async function resizeToJpeg(file: Blob, maxSide = 1080, quality = 0.7): Promise<Blob> {
+  const c = await photoCanvas(file, maxSide)
+  return new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', quality))
+}
+
+/** A photo as a canvas, upright and at most about `maxSide` large. */
+export async function photoCanvas(file: Blob, maxSide: number): Promise<HTMLCanvasElement> {
   const bitmap = await decode(file as File, maxSide)
   try {
-    const c = drawScaled(bitmap, bitmap.width, bitmap.height)
-    return await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('encode failed'))), 'image/jpeg', quality))
-  } finally {
-    bitmap.close()
-  }
-}
-
-export async function selfieEmbeddings(video: HTMLVideoElement, frames = 3): Promise<Float32Array[]> {
-  const out: Float32Array[] = []
-  for (let i = 0; i < frames; i++) {
-    const c = makeCanvas(video.videoWidth || 640, video.videoHeight || 480)
-    c.getContext('2d')!.drawImage(video, 0, 0, c.width, c.height)
-    const faces = await detectFaces(c, 60)
-    // the selfie is of one person: take the largest/first face
-    if (faces[0]) out.push(faces[0])
-    await new Promise((r) => setTimeout(r, 250))
-  }
-  return out
-}
-
-export async function imageEmbeddings(file: Blob): Promise<Float32Array[]> {
-  const bitmap = await decode(file as File, 640)
-  try {
-    return await detectFaces(drawScaled(bitmap, bitmap.width, bitmap.height), 60)
+    return drawScaled(bitmap, bitmap.width, bitmap.height)
   } finally {
     bitmap.close()
   }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Confetti from './Confetti.svelte'
   import type { HostGame } from '../lib/host'
-  import { fmtDate } from '../lib/format'
+  import { fmtDate, plural } from '../lib/format'
   import { ranking } from '../lib/ranking'
 
   let { game, onnew }: { game: HostGame; onnew: () => void } = $props()
@@ -48,7 +48,7 @@
           <span class="strip">
             {#each player.cards as c (c.id)}{#if $ui.urls[c.id]}<img src={$ui.urls[c.id]} alt={fmtDate(c.date)} />{/if}{/each}
           </span>
-          <b>{player.cards.length} cards</b>
+          <b>{plural(player.cards.length, 'card')}</b>
         </li>
       {/each}
     </ol>

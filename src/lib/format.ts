@@ -61,3 +61,6 @@ export function fmtSecs(sec: number): string {
 export function secsLeft(done: number, total: number, elapsedMs: number): number | null {
   return done >= 3 && elapsedMs > 0 ? ((total - done) * elapsedMs) / done / 1000 : null
 }
+
+/** "1 card", "2 cards" */
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`

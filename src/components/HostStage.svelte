@@ -2,13 +2,14 @@
   import Icon from './Icon.svelte'
   import { describeNetError, joinLink } from '../lib/net'
   import { HostGame } from '../lib/host'
-  import { fmtDate, fmtTime } from '../lib/format'
+  import { fmtDate, fmtTime, plural } from '../lib/format'
   import Timeline from './Timeline.svelte'
   import Timer from './Timer.svelte'
   import Finale from './Finale.svelte'
   import Qr from './Qr.svelte'
   import GeoMap from './LazyGeoMap.svelte'
   import SettingsForm from './SettingsForm.svelte'
+  import JoinRequests from './JoinRequests.svelte'
   import { fmtKm } from '../lib/geo'
   import { cardMarkers, PIN_COLOR, revealMarkers } from '../lib/markers'
   import { play, isMuted, setMuted } from '../lib/sound'
@@ -108,12 +109,15 @@
   const pin = $derived(snap.phase === 'turn' ? (snap.turn?.slot ?? null) : null)
 
   function key(e: KeyboardEvent) {
+    // a held key must not race through turns, and Ctrl+P is printing, not pausing
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
     if ((e.key === 'p' || e.key === 'P') && snap.phase !== 'finished' && !(e.target instanceof HTMLInputElement)) return game.togglePause()
     if (
       (e.key === ' ' || e.key === 'Enter') &&
       snap.phase !== 'finished' &&
       !(e.target instanceof HTMLButtonElement) &&
-      !(e.target instanceof HTMLInputElement)
+      !(e.target instanceof HTMLInputElement) &&
+      !(e.target instanceof HTMLSelectElement)
     ) {
       e.preventDefault()
       eng.advance()
@@ -332,13 +336,14 @@
             <button class="ghost small" onclick={() => (confirmEnd = true)} title="End game" aria-label="End game"><Icon name="stop" /></button>
           {/if}
         </div>
+        <JoinRequests {game} />
         {#each seated as p (p.id)}
           <div class="panel player" class:act={p.id === snap.turn?.activeId}>
             <div class="row" style="flex-wrap:nowrap">
               {#if $ui.avatars[p.id]}<img class="avatar" src={$ui.avatars[p.id]} alt="" />{:else}<div class="avatar">{p.name[0]}</div>{/if}
               <b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{p.name}</b>
               {#if !p.connected}<span class="tag bad">offline</span>{/if}
-              {#if hasTimeline}<span class="tag">{p.tokens} tokens</span>{/if}
+              {#if hasTimeline}<span class="tag">{plural(p.tokens, 'token')}</span>{/if}
               <b style="font-size:1.4rem">{p.cards.length}</b>
             </div>
             <Timeline cards={p.cards} urls={$ui.urls} compact {span} highlight={snap.reveal?.cardsTo.includes(p.id) ? snap.reveal.photoId : null} />

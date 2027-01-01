@@ -87,16 +87,16 @@ button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
-button.primary {
+:is(button, .btn).primary {
   background: var(--accent);
   border-color: var(--accent);
   color: #1a1306;
 }
-button.primary:hover:not(:disabled) {
+:is(button, .btn).primary:hover:not(:disabled) {
   background: #f5b25a;
   border-color: #f5b25a;
 }
-button.ghost {
+:is(button, .btn).ghost {
   background: transparent;
 }
 button.green {
@@ -116,13 +116,13 @@ button.sticky:disabled {
   background: var(--raised);
   border-color: var(--line);
 }
-button.small {
+:is(button, .btn).small {
   padding: 4px 12px;
   min-height: 32px;
   font-size: 0.875rem;
   border-radius: 8px;
 }
-button.big {
+:is(button, .btn).big {
   font-size: 1.125rem;
   min-height: 48px;
   padding: 12px 24px;
@@ -194,7 +194,7 @@ label {
 .narrow {
   max-width: 520px;
   margin: 0 auto;
-  padding: 20px;
+  padding: 20px 20px 32px; /* room for the version label */
 }
 .tag {
   display: inline-block;
@@ -288,7 +288,7 @@ canvas {
   }
   .wrap,
   .narrow {
-    padding: 12px;
+    padding: 12px 12px 32px;
   }
   .panel {
     padding: 14px;
@@ -298,10 +298,10 @@ canvas {
   .btn {
     min-height: 44px;
   }
-  button.small {
+  :is(button, .btn).small {
     min-height: 36px;
   }
-  button.big {
+  :is(button, .btn).big {
     width: 100%;
   }
   input,

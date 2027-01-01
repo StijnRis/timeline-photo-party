@@ -38,7 +38,7 @@ Each mode uses only the photos that have what it needs: a date for the timeline,
 ## How a game works
 
 1. The presenter opens the site, taps **Host a game** and gets a room code + QR code.
-2. Friends scan it, enter a name, take a selfie and pick photos from their camera roll.
+2. Friends scan it, enter a name, take a selfie (optional but encouraged) and pick photos from their camera roll.
 3. Each player starts with one anchor photo (date visible). On your turn a photo appears on the TV and you have 30 s to tap the gap on your timeline where it belongs.
 4. **Reveal**: right = the card joins your timeline. Wrong = it is discarded.
 5. **Challenge / steal**: after someone locks in, others can spend a token to pick a different gap. If the active player was wrong and a challenger was right, the challenger steals the card.
@@ -61,7 +61,7 @@ Photos from WhatsApp/Instagram usually lack a date: pick from the camera roll, e
 
 ## Faces
 
-[Human](https://github.com/vladmandic/human) (BlazeFace detector + FaceRes embedding) runs entirely in the browser. Every player takes **3 selfies** when joining. Each selfie becomes an embedding (a vector of numbers); photos are matched against the players' embeddings. Only embeddings are sent to the presenter (never the selfie image beyond a small avatar), they live in memory and disappear when the tab closes. If the model cannot run on a device the game still works; it falls back to "photos you uploaded" as "yours".
+[Human](https://github.com/vladmandic/human) (BlazeFace detector + FaceRes embedding) runs entirely in the browser. Players are asked for up to **3 selfies** when joining, taken with a camera inside the page (or picked from their photos); it is optional. Each selfie becomes an embedding (a vector of numbers); photos are matched against the players' embeddings. Only embeddings are sent to the presenter (never the selfie image beyond a small avatar). The phone keeps its selfies until the tab closes, so a reload does not lose them. If the model cannot run on a device the game still works; it falls back to "photos you uploaded" as "yours".
 
 ## Privacy and abuse
 

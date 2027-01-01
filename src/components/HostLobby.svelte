@@ -3,11 +3,12 @@
   import { describeNetError, joinLink } from '../lib/net'
   import type { HostGame, HostUpload } from '../lib/host'
   import { onMount } from 'svelte'
-  import { fmtSecs, secsLeft } from '../lib/format'
+  import { fmtSecs, plural, secsLeft } from '../lib/format'
   import { fmtSpan } from '../lib/stats'
   import { modeRules } from '../lib/modes'
   import Qr from './Qr.svelte'
   import SettingsForm from './SettingsForm.svelte'
+  import JoinRequests from './JoinRequests.svelte'
 
   let { game }: { game: HostGame } = $props()
   // svelte-ignore state_referenced_locally
@@ -27,7 +28,6 @@
           : '',
   )
   const audience = $derived($ui.snap.players.filter((p) => p.role === 'audience' && !p.pending))
-  const pending = $derived($ui.snap.players.filter((p) => p.pending))
   const ix = $derived($ui.index)
   const st = $derived($ui.stats)
   const needs = $derived(modeRules($ui.snap.settings.gameMode).needs)
@@ -134,19 +134,7 @@
     </div>
   </div>
 
-  {#if pending.length}
-    <div class="panel col" style="border-color:var(--accent)">
-      <b>Join requests</b>
-      {#each pending as p}
-        <div class="row">
-          {#if $ui.avatars[p.id]}<img class="avatar" src={$ui.avatars[p.id]} alt="" />{:else}<div class="avatar">{p.name[0]}</div>{/if}
-          <span class="grow"><b>{p.name}</b> <span class="tag">{p.role === 'audience' ? 'spectator' : 'player'}</span></span>
-          <button class="green small" onclick={() => game.approve(p.id, true)}>Let in</button>
-          <button class="ghost small" onclick={() => game.approve(p.id, false)}>Decline</button>
-        </div>
-      {/each}
-    </div>
-  {/if}
+  <JoinRequests {game} />
 
   <div class="panel col">
     <h3>Players ({players.length})</h3>
@@ -156,13 +144,14 @@
         <span class="grow"><b>{p.name}</b></span>
         <span class="tag" class:ok={p.connected} class:bad={!p.connected}>{p.connected ? 'online' : 'offline'}</span>
         <span class="tag" class:ok={p.ready}>{p.ready ? 'ready' : 'setting up profile…'}</span>
+        {#if p.ready && !$ui.avatars[p.id]}<span class="tag">no selfie</span>{/if}
         <span class="tag">{p.photosReady} photos</span>
         <button class="ghost small" onclick={() => game.kick(p.id)} aria-label="Remove {p.name}"><Icon name="x" /></button>
       </div>
     {:else}
       <div class="muted">Waiting for players to join…</div>
     {/each}
-    {#if audience.length}<div class="muted">{audience.length} spectator(s): {audience.map((a) => a.name).join(', ')}</div>{/if}
+    {#if audience.length}<div class="muted">{plural(audience.length, 'spectator')}: {audience.map((a) => a.name).join(', ')}</div>{/if}
   </div>
 
   {#if uploading.length}
