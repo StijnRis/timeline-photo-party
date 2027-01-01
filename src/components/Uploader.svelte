@@ -12,10 +12,10 @@
   const android = /Android/i.test(ua)
   const ios = /iPhone|iPad|iPod/i.test(ua)
   /**
-   * Android's gallery picker removes the location from photos. A type it does not handle makes the browser
-   * open the file chooser instead, which hands over the original files.
+   * Android removes the location from picked photos, but not from photos inside a zip file. Asking for zips too
+   * also makes the browser open the file chooser instead of the gallery.
    */
-  const accept = android ? 'image/*,application/octet-stream' : 'image/*'
+  const accept = android ? 'image/*,application/zip,.zip' : 'image/*'
 
   function pick(e: Event) {
     const files = Array.from((e.target as HTMLInputElement).files ?? [])
@@ -56,14 +56,14 @@
     {#if ios}
       After selecting, tap <b>Add</b> or the ✓ at the top right. If your iPhone gets stuck on hundreds of photos, add them in a few smaller rounds.
     {:else if android}
-      If you are asked how to pick, choose <b>Files</b>. Then open <b>☰</b>, tap your phone’s name and go to <b>DCIM → Camera</b>, and hold a photo to
-      select several. The gallery and the <b>Images</b> shortcut remove the location.
+      Android removes the location from photos you pick. To keep it, zip them first: in the <b>Files by Google</b> app select the photos, tap <b>⋮ → Compress</b>,
+      then choose that zip here. Zip a few hundred at a time.
     {:else}
       Photos from your camera roll work best: copies saved from WhatsApp or Instagram have no date or location.
     {/if}
   </p>
 
-  {#if $st.analysing || $st.done}
+  {#if $st.analysing || $st.done || $st.note}
     <div class="bar"><i style="width:{$st.total ? ($st.done / $st.total) * 100 : 0}%"></i></div>
     <div class="muted center" style="font-size:.9rem">
       {$st.analysing ? 'Reading' : 'Read'}
@@ -87,7 +87,7 @@
       {#if !$ui.online}<div class="err">Offline: the rest is sent when the connection is back.</div>{/if}
       {#if !$st.located}<div style="color:var(--accent);font-size:.85rem">
           None of your photos has a location, so they cannot be played in a map game.
-          {android ? 'Pick them again from DCIM → Camera as described above, and' : 'To fix that,'} turn on location tags in your camera app.
+          {android ? 'Add them as a zip file as described above, and' : 'To fix that,'} turn on location tags in your camera app.
         </div>{/if}
       {#if $st.refused}<div class="tag">
           The host keeps at most {$st.limit.toLocaleString()} photos per player: {$st.refused.toLocaleString()} were not shared (host_limit)

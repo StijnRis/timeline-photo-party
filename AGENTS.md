@@ -1,6 +1,7 @@
 # Agent instructions
 
 - When a task is done, merge your work directly into `main` (no pull request needed) and push `main`.
+- Work test-first (TDD): write a failing test that shows the bug or the missing feature, then make it pass.
 - Before merging run `npm run lint`, `npm run check`, `npm test` and `npm run build`.
 - Keep things as simple as possible: prefer one general rule over several special cases, and don't add settings or options nobody asked for.
 - Never do or define the same thing twice: before writing a helper, constant, rule or check, look for an existing one and reuse it; if you find a duplicate, merge it into one.

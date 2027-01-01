@@ -5,6 +5,7 @@ import { loadHuman } from './faces'
 import type { MetaItem } from './types'
 import { loadPhonePhotos, savePhonePhoto } from './persist'
 import { computeStats } from './stats'
+import { isZip, unzip } from './zip'
 
 const SCAN_WORKERS = 8
 /** photos a phone analyses at the same time */
@@ -124,9 +125,26 @@ export class PhoneLibrary {
     this.stop = true
   }
 
-  async addFiles(files: File[], game: ClientGame) {
+  /** the picked photos, including those inside picked zip files */
+  private async open(picked: File[]) {
+    const files: File[] = []
+    const errors: string[] = []
+    for (const f of picked) {
+      if (isZip(f)) {
+        this.set({ analysing: true, done: 0, total: 0, startedAt: Date.now(), endedAt: 0, note: `Opening ${f.name}` })
+        try {
+          for (const inner of await unzip(f, (name) => IMAGE_RE.test(name))) files.push(inner)
+        } catch (e) {
+          errors.push(`Could not open ${f.name} (${(e as Error).message})`)
+        }
+      } else if (IMAGE_RE.test(f.name) || f.type.startsWith('image/')) files.push(f)
+    }
+    return { files, errors }
+  }
+
+  async addFiles(picked: File[], game: ClientGame) {
     this.stop = false
-    files = files.filter((f) => IMAGE_RE.test(f.name) || f.type.startsWith('image/'))
+    const { files, errors } = await this.open(picked)
     const fresh = files.filter((f) => !this.files.has(photoId(f)))
     this.set({
       analysing: true,
@@ -136,7 +154,7 @@ export class PhoneLibrary {
       endedAt: 0,
       sent: 0,
       readMs: 0,
-      note: fresh.length < files.length ? `${files.length - fresh.length} already added` : '',
+      note: [...errors, fresh.length < files.length ? `${files.length - fresh.length} already added` : ''].filter(Boolean).join(' · '),
     })
     try {
       this.wake = await (navigator as any).wakeLock?.request('screen')
@@ -194,7 +212,7 @@ export class PhoneLibrary {
     flush()
     this.set({ done, skipped: this.cur.skipped + skipped, sent, readMs: done ? readTotal / done : 0 })
     this.count()
-    this.set({ analysing: false, endedAt: Date.now(), note: this.stop ? 'Stopped' : '' })
+    this.set({ analysing: false, endedAt: Date.now(), note: [...errors, this.stop ? 'Stopped' : ''].filter(Boolean).join(' · ') })
     report(false)
     this.wake?.release().catch(() => {})
   }
