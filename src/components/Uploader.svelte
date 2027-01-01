@@ -11,12 +11,6 @@
   const ua = navigator.userAgent
   const android = /Android/i.test(ua)
   const ios = /iPhone|iPad|iPod/i.test(ua)
-  /**
-   * Android removes the location from picked photos, but not from photos inside a zip file. Asking for zips too
-   * also makes the browser open the file chooser instead of the gallery.
-   */
-  const accept = android ? 'image/*,application/zip,.zip' : 'image/*'
-
   function pick(e: Event) {
     const files = Array.from((e.target as HTMLInputElement).files ?? [])
     ;(e.target as HTMLInputElement).value = ''
@@ -50,18 +44,31 @@
   <label class="btn primary big" style="cursor:pointer">
     <Icon name="image" />
     {$st.stored ? 'Add more photos' : 'Choose photos'}
-    <input type="file" multiple {accept} style="display:none" onchange={pick} disabled={$st.analysing} />
+    <input type="file" multiple accept="image/*" style="display:none" onchange={pick} disabled={$st.analysing} />
   </label>
   <p class="muted" style="margin:0;font-size:.85rem">
     {#if ios}
       After selecting, tap <b>Add</b> or the ✓ at the top right. If your iPhone gets stuck on hundreds of photos, add them in a few smaller rounds.
-    {:else if android}
-      Android removes the location from photos you pick. To keep it, zip them first: in the <b>Files by Google</b> app select the photos, tap <b>⋮ → Compress</b>,
-      then choose that zip here. Zip a few hundred at a time.
-    {:else}
+    {:else if !android}
       Photos from your camera roll work best: copies saved from WhatsApp or Instagram have no date or location.
     {/if}
   </p>
+  {#if android}
+    <div class="panel col" style="gap:.4rem;font-size:.9rem">
+      <span>
+        <b>Android hides where your photos were taken</b> from websites, in every browser. Photos picked here work in the timeline game, but cannot be used in map
+        games.
+      </span>
+      <span class="muted">
+        For map games, add a zip file instead: in the <b>Files by Google</b> app select the photos, tap <b>⋮ → Compress</b>, then choose that zip here. Zip a few
+        hundred at a time.
+      </span>
+      <label class="btn ghost small" style="cursor:pointer">
+        Add a zip file
+        <input type="file" multiple accept=".zip" style="display:none" onchange={pick} disabled={$st.analysing} />
+      </label>
+    </div>
+  {/if}
 
   {#if $st.analysing || $st.done || $st.note}
     <div class="bar"><i style="width:{$st.total ? ($st.done / $st.total) * 100 : 0}%"></i></div>
