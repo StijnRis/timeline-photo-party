@@ -11,5 +11,5 @@ it('on Android opens the normal gallery picker, says what it cannot do and offer
   const { body } = render(Uploader, { props: { game: { ui: writable({ online: true }) }, lib: { state } } as never })
   const accepts = [...body.matchAll(/accept="([^"]*)"/g)].map((m) => m[1])
   expect(accepts).toEqual(['image/*', '.zip'])
-  expect(body).toContain('cannot be used in map games')
+  expect(body.replace(/\s+/g, ' ')).toContain('cannot be used in map games')
 })
