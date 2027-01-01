@@ -30,6 +30,7 @@ export interface EnginePlayer extends PlayerPub {
 }
 
 const DAY = 86_400_000
+export const LIGHTNING_MS = 10_000
 
 export { isCorrectSlot, sortCards }
 
@@ -63,7 +64,6 @@ export class Engine {
   private lightningContenders: string[] = []
   private lightningGuesses = new Map<string, number>()
   private lightningReveal: LightningReveal | null = null
-  private lightningPhoto: Photo | null = null
   private timerEnd: number | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private pendingEnd = false
@@ -285,14 +285,20 @@ export class Engine {
     const photo = this.pickPhoto(a)
     if (!photo) return this.finishOrLightning()
     this.turnN++
-    this.presentTurnPhoto(a, photo, 0)
+    this.phase = 'turn'
+    this.present(photo)
+  }
+
+  /** Another photo for what is going on now: the lightning round needs a dated one, a turn one for its player. */
+  private drawPhoto(): Photo | null {
+    if (this.phase === 'lightning') return this.pickDated()
+    return this.active ? this.pickPhoto(this.active) : null
   }
 
   /** Show a photo and only start the clock once it has actually arrived. */
-  private presentTurnPhoto(a: EnginePlayer, photo: Photo, failures: number) {
+  private present(photo: Photo, failures = 0) {
     const token = ++this.loadToken
     this.current = photo
-    this.phase = 'turn'
     this.photoReady = false
     this.loadError = null
     this.changed()
@@ -301,16 +307,20 @@ export class Engine {
         if (token !== this.loadToken) return
         this.photoReady = true
         this.shown.add(photo.id)
-        this.armTimer(this.settings.turnSeconds * 1000, () => (this.versus ? this.resolve() : this.lock(a.id, true)))
+        if (this.phase === 'lightning') this.armTimer(LIGHTNING_MS, () => this.resolveLightning())
+        else {
+          const pid = this.activeId!
+          this.armTimer(this.settings.turnSeconds * 1000, () => (this.versus ? this.resolve() : this.lock(pid, true)))
+        }
         this.changed()
       },
       (e) => {
         if (token !== this.loadToken) return
         const msg = e instanceof Error ? e.message : String(e)
-        const next = failures < 2 ? this.pickPhoto(a) : null
+        const next = failures < 2 ? this.drawPhoto() : null
         if (next) {
           this.notice = `Skipped a photo that could not be loaded (${msg})`
-          return this.presentTurnPhoto(a, next, failures + 1)
+          return this.present(next, failures + 1)
         }
         this.loadError = msg
         this.changed()
@@ -318,25 +328,24 @@ export class Engine {
     )
   }
 
-  /** Host: the photo can't be loaded. Try fetching it again. */
-  retryLoad() {
-    const a = this.active
-    if (this.phase !== 'turn' || !a || !this.current || this.photoReady) return
-    this.presentTurnPhoto(a, this.current, 0)
+  /** the turn or lightning round that is waiting for its photo */
+  private get presenting(): boolean {
+    return (this.phase === 'turn' && !!this.active) || this.phase === 'lightning'
   }
 
-  /** Host: drop the current photo and give the same player another one. */
+  /** Host: the photo can't be loaded. Try fetching it again. */
+  retryLoad() {
+    if (this.presenting && this.current && !this.photoReady) this.present(this.current)
+  }
+
+  /** Host: drop the current photo and show another one. */
   skipPhoto() {
-    const a = this.active
-    if (this.phase !== 'turn' || !a || this.slotLocked) return
-    this.clearTimer()
-    this.held = null
-    this.slot = null
-    this.pin = null
-    this.mapGuesses.clear()
-    const next = this.pickPhoto(a)
-    if (!next) return this.finishOrLightning()
-    this.presentTurnPhoto(a, next, 0)
+    if (!this.presenting || this.photoReady) return
+    const next = this.drawPhoto()
+    if (next) return this.present(next)
+    this.loadToken++
+    if (this.phase === 'lightning') this.finish(this.lightningContenders)
+    else this.finishOrLightning()
   }
 
   private get busy(): boolean {
@@ -424,7 +433,7 @@ export class Engine {
   }
 
   vote(pid: string, slot: number) {
-    if (!this.usesTimeline || this.phase !== 'turn' || pid === this.activeId || this.paused) return
+    if (!this.usesTimeline || this.phase !== 'turn' || pid === this.activeId || this.busy) return
     const a = this.active
     if (!a || !this.player(pid)) return
     this.votes.set(pid, Math.max(0, Math.min(a.cards.length, Math.floor(slot))))
@@ -489,6 +498,7 @@ export class Engine {
   /** Host: skip a turn of an absent player (photo goes back to the deck). */
   skipTurn() {
     if (this.phase !== 'turn' && this.phase !== 'challenge') return
+    for (const p of this.players) p.tokens += this.spent(p.id)
     this.loadToken++
     if (this.current) this.deck.push(this.current)
     this.current = null
@@ -502,6 +512,12 @@ export class Engine {
     this.pendingEnd = true
     this.clearTimer()
     this.finishOrLightning(true)
+  }
+
+  /** tokens this player has put into the turn that is still open */
+  private spent(id: string): number {
+    const open = this.phase === 'turn' || this.phase === 'challenge'
+    return open && this.challenges.some((c) => c.id === id) ? 1 : 0
   }
 
   // ---- end / lightning -----------------------------------------------------
@@ -552,33 +568,17 @@ export class Engine {
     return this.deck.filter((p) => p.date != null)
   }
 
+  private pickDated(): Photo | null {
+    const pool = this.datedDeck()
+    return pool.length ? this.takeFromDeck(pool[Math.floor(this.rng() * pool.length)]) : null
+  }
+
   private startLightning(ids: string[]) {
     this.lightningContenders = ids
     this.lightningGuesses.clear()
     this.lightningReveal = null
-    const pool = this.datedDeck()
-    const photo = this.takeFromDeck(pool[Math.floor(this.rng() * pool.length)])
-    this.lightningPhoto = photo
-    this.current = photo
     this.phase = 'lightning'
-    this.photoReady = false
-    this.loadError = null
-    const token = ++this.loadToken
-    this.changed()
-    photo.load().then(
-      () => {
-        if (token !== this.loadToken) return
-        this.photoReady = true
-        this.shown.add(photo.id)
-        this.armTimer(10_000, () => this.resolveLightning())
-        this.changed()
-      },
-      () => {
-        if (token !== this.loadToken) return
-        // cannot show the photo: skip the lightning round
-        this.finish(ids)
-      },
-    )
+    this.present(this.pickDated()!)
   }
 
   guess(pid: string, year: number) {
@@ -589,7 +589,7 @@ export class Engine {
   }
 
   private resolveLightning() {
-    const photo = this.lightningPhoto
+    const photo = this.current
     if (!photo || this.phase !== 'lightning' || !this.photoReady) return
     this.clearTimer()
     const date = photo.date!
@@ -683,7 +683,7 @@ export class Engine {
         avatar: p.avatar,
         pending: p.pending,
         ready: p.ready,
-        tokens: p.tokens,
+        tokens: p.tokens + this.spent(p.id),
         photosReady: p.photosReady,
         cards: p.cards,
         embeddings: p.embeddings.map((e) => e.buffer.slice(e.byteOffset, e.byteOffset + e.byteLength) as ArrayBuffer),

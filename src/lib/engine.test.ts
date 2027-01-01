@@ -217,6 +217,48 @@ describe('engine', () => {
     expect(e.winnerIds).toEqual(['p0'])
   })
 
+  /** two players level on the card target, about to enter the lightning round */
+  async function tied(photos: Photo[]) {
+    const e = setup(2, photos, { cardsToWin: 1, challengeSeconds: 0 })
+    await begin(e)
+    ;(e as any).pendingEnd = true
+    return e
+  }
+
+  it('the lightning round replaces a photo that fails to load, and can be retried or skipped', async () => {
+    let fail = false
+    const e = await tied(many(30).map((p) => ({ ...p, load: async () => (fail ? Promise.reject(new Error('phone offline')) : new Blob()) })))
+    fail = true
+    e.nextTurn()
+    await settle()
+    expect(e.phase).toBe('lightning') // not silently over
+    expect(e.snapshot().loadError).toBe('phone offline')
+    fail = false
+    e.skipPhoto()
+    await settle()
+    expect(e.snapshot().loadError).toBeNull()
+    expect(e.snapshot().lightning!.timerMs).toBe(10_000)
+  })
+
+  it('gives challenge tokens back when the turn is thrown away or restored', async () => {
+    const e = setup(2, many(20), { challengeSeconds: 10, tokens: 2 })
+    await begin(e)
+    e.place('p0', 0)
+    e.lock('p0')
+    e.challenge('p1', 1)
+    expect(e.phase).toBe('reveal') // the only challenger answered
+    expect(e.player('p1')!.tokens).toBe(1)
+
+    const f = setup(3, many(20), { challengeSeconds: 10, tokens: 2 })
+    await begin(f)
+    f.place('p0', 0)
+    f.lock('p0')
+    f.challenge('p1', 1)
+    expect(f.serialize().players[1].tokens).toBe(2)
+    f.skipTurn()
+    expect(f.player('p1')!.tokens).toBe(2)
+  })
+
   it('snapshot hides the photo date until reveal', async () => {
     const e = setup(2, many(20))
     await begin(e)
@@ -284,9 +326,9 @@ describe('slow or failing photos', () => {
     await settle()
     expect(e.snapshot().loadError).toBeNull()
     expect(e.snapshot().turn!.timerMs).not.toBeNull()
+    const shown = e.current
     e.skipPhoto()
-    await settle()
-    expect(e.phase).toBe('turn')
+    expect(e.current).toBe(shown) // a photo on screen is not skipped
   })
 })
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LIGHTNING_MS } from '../lib/engine'
   import Icon from './Icon.svelte'
   import type { ClientGame } from '../lib/client'
   import { fmtDate, plural } from '../lib/format'
@@ -35,14 +36,13 @@
   const theirCards = $derived(cardMarkers(active?.cards ?? []))
   const activePin = $derived(snap?.turn?.pin ? [{ ...snap.turn.pin, label: `${active?.name}’s pin`, color: PIN_COLOR }] : [])
 
-  let mySlot = $state<number | null>(null)
+  /** the host only takes input once the photo is on its screen */
+  const live = $derived(!!snap && !snap.paused && !snap.loading && !snap.loadError)
   let myVote = $state<number | null>(null)
   let myChallenge = $state<number | null>(null)
   let lastKey = ''
   let year = $state(new Date().getFullYear() - 3)
-  let sent = $state(false)
-  /** the host's word also counts: it survives a reload of this phone */
-  const guessed = $derived(sent || !!snap?.lightning?.guessed.includes(meId))
+  const guessed = $derived(!!snap?.lightning?.guessed.includes(meId))
   let cool = $state(false)
 
   // reset local picks when a new turn / phase starts
@@ -50,10 +50,8 @@
     const key = `${snap?.turn?.n ?? 0}:${snap?.phase === 'lightning' ? 'L' : ''}`
     if (key !== lastKey) {
       lastKey = key
-      mySlot = null
       myVote = null
       myChallenge = null
-      sent = false
       myPin = null
     }
   })
@@ -62,10 +60,6 @@
   const canChallenge = $derived(snap?.phase === 'challenge' && !iAmActive && !isAudience && (me?.tokens ?? 0) > 0 && !iChallenged)
   const inLightning = $derived(!!snap?.lightning?.contenders.includes(meId))
 
-  function pickPlace(slot: number) {
-    mySlot = slot
-    game.send({ t: 'place', slot })
-  }
   function pickVote(slot: number) {
     myVote = slot
     game.send({ t: 'vote', slot })
@@ -133,7 +127,7 @@
     {:else if snap.phase === 'lightning'}
       <div class="panel center col">
         <h2>Lightning round</h2>
-        {#if snap.lightning}<Timer paused={snap.paused} ms={snap.lightning.timerMs} at={$ui.at} total={10000} />{/if}
+        {#if snap.lightning}<Timer paused={snap.paused} ms={snap.lightning.timerMs} at={$ui.at} total={LIGHTNING_MS} />{/if}
         {#if inLightning}
           <p class="muted">In which year was the photo on the screen taken?</p>
           <div class="row" style="justify-content:center">
@@ -143,10 +137,9 @@
           </div>
           <button
             class="primary big sticky"
-            disabled={guessed || !Number.isInteger(year)}
+            disabled={guessed || !live || !Number.isInteger(year)}
             onclick={() => {
               game.send({ t: 'guess', year })
-              sent = true
               buzz()
             }}
           >
@@ -194,7 +187,7 @@
             {#if iAmActive}
               <button
                 class="primary big sticky"
-                disabled={!myPin}
+                disabled={!myPin || !live}
                 onclick={() => {
                   game.send({ t: 'mapguess', lat: myPin!.lat, lon: myPin!.lon })
                   buzz(60)
@@ -214,17 +207,17 @@
             <Timeline
               places={snap.places}
               cards={me?.cards ?? []}
-              interactive={!snap.paused && !snap.loading}
+              interactive={live}
               vertical
-              selected={mySlot}
+              selected={snap.turn.slot}
               onpick={(s) => {
-                pickPlace(s)
+                game.send({ t: 'place', slot: s })
                 buzz()
               }}
             />
             <button
               class="primary big sticky"
-              disabled={mySlot == null || snap.paused || snap.loading}
+              disabled={snap.turn.slot == null || !live}
               onclick={() => {
                 game.send({ t: 'lock' })
                 buzz(60)
@@ -243,7 +236,7 @@
             <Timeline
               places={snap.places}
               cards={active?.cards ?? []}
-              interactive={!snap.paused && !snap.loading}
+              interactive={live}
               vertical
               selected={myVote}
               onpick={(s) => {
@@ -375,7 +368,7 @@
     />
     <button
       class="primary big sticky"
-      disabled={!myPin}
+      disabled={!myPin || !live}
       onclick={() => {
         game.send({ t: 'mapguess', lat: myPin!.lat, lon: myPin!.lon })
         buzz(60)

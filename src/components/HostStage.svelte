@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LIGHTNING_MS } from '../lib/engine'
   import Icon from './Icon.svelte'
   import { describeNetError, joinLink } from '../lib/net'
   import { HostGame } from '../lib/host'
@@ -275,7 +276,7 @@
         {#if snap.phase === 'lightning'}
           <div class="center muted">
             Guessed: {snap.lightning?.guessed.map(name).join(', ') || 'nobody yet'}
-            {#if snap.lightning}<Timer paused={snap.paused} ms={snap.lightning.timerMs} at={$ui.at} total={10000} />{/if}
+            {#if snap.lightning}<Timer paused={snap.paused} ms={snap.lightning.timerMs} at={$ui.at} total={LIGHTNING_MS} />{/if}
           </div>
         {/if}
 
